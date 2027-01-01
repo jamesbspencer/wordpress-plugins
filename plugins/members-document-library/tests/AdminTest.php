@@ -197,7 +197,7 @@ class AdminTest extends WP_UnitTestCase {
         $file = dirname( __DIR__ ) . '/members-document-library.php';
         $this->assertSame( get_file_data( $file, array( 'v' => 'Version' ) )['v'], MEMBERS_DOCUMENT_LIBRARY_VERSION );
         $this->assertSame( MEMBERS_DOCUMENT_LIBRARY_VERSION, ( require dirname( __DIR__ ) . '/blocks/library/editor.asset.php' )['version'] );
-        $this->assertStringNotContainsString( "'1.0.0'", file_get_contents( $file ) . file_get_contents( dirname( __DIR__ ) . '/blocks/library/editor.asset.php' ) );
+        $this->assertStringNotContainsString( "'" . MEMBERS_DOCUMENT_LIBRARY_VERSION . "'", file_get_contents( $file ) . file_get_contents( dirname( __DIR__ ) . '/blocks/library/editor.asset.php' ) );
     }
 
     public function test_folder_dropdown_works_before_there_are_folders() {

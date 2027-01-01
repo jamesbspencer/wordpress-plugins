@@ -2,7 +2,7 @@
 /**
  * Keeps documents the current person may not see out of WordPress's own output: lists, search,
  * feeds, sitemaps, document pages, previous/next links, embeds, redirects, images uploaded to a
- * document, and lists of folders and tags.
+ * document, lists of folders and tags, and blocks that show the details of one.
  *
  * @package Members_Document_Library
  */
@@ -162,11 +162,19 @@ function members_document_library_filter_term_link( $link, $term, $taxonomy ) {
     return in_array( $taxonomy, array( 'mdl_folder', 'mdl_tag' ), true ) ? home_url( '/' ) : $link;
 }
 
-/** From WordPress 6.9, a block can also show a term's name by its ID, for anyone who can write the block. */
+/** From WordPress 6.9, block bindings can also show a term's details, such as its name or description, without checking its roles. */
 add_filter( 'block_bindings_source_value', 'members_document_library_filter_binding', 10, 4 );
 function members_document_library_filter_binding( $value, $source, $args, $block ) {
-    return 'core/term-data' === $source
-        && in_array( $block->attributes['type'] ?? '', array( 'mdl_folder', 'mdl_tag' ), true ) ? null : $value;
+    // Navigation blocks name the taxonomy in an attribute, and the others get it from a block around them.
+    $taxonomies = array( $block->attributes['type'] ?? '', $block->context['taxonomy'] ?? '' );
+    return 'core/term-data' === $source && array_intersect( $taxonomies, array( 'mdl_folder', 'mdl_tag' ) ) ? null : $value;
+}
+
+/** The Term Description block shows any term's description, without checking who is looking. */
+add_filter( 'render_block_core/term-description', 'members_document_library_filter_description_block', 10, 3 );
+function members_document_library_filter_description_block( $html, $parsed, $block ) {
+    return 'mdl_folder' === ( $block->context['taxonomy'] ?? '' )
+        && ! members_document_library_user_can_view_folder( get_current_user_id(), (int) ( $block->context['termId'] ?? 0 ) ) ? '' : $html;
 }
 
 /** The folders and tags of every document the current person may see. */

@@ -64,15 +64,16 @@ function members_document_library_register(): void {
 
     register_taxonomy( 'mdl_folder', 'mdl_document', array(
         'labels'       => array(
-            'name'          => __( 'Folders', 'members-document-library' ),
-            'singular_name' => __( 'Folder', 'members-document-library' ),
-            'add_new_item'  => __( 'Add Folder', 'members-document-library' ),
-            'edit_item'     => __( 'Edit Folder', 'members-document-library' ),
-            'update_item'   => __( 'Update Folder', 'members-document-library' ),
-            'search_items'  => __( 'Search Folders', 'members-document-library' ),
-            'parent_item'   => __( 'Parent Folder', 'members-document-library' ),
-            'not_found'     => __( 'No folders found.', 'members-document-library' ),
-            'back_to_items' => __( 'Back to Folders', 'members-document-library' ),
+            'name'                   => __( 'Folders', 'members-document-library' ),
+            'singular_name'          => __( 'Folder', 'members-document-library' ),
+            'add_new_item'           => __( 'Add Folder', 'members-document-library' ),
+            'edit_item'              => __( 'Edit Folder', 'members-document-library' ),
+            'update_item'            => __( 'Update Folder', 'members-document-library' ),
+            'search_items'           => __( 'Search Folders', 'members-document-library' ),
+            'parent_item'            => __( 'Parent Folder', 'members-document-library' ),
+            'not_found'              => __( 'No folders found.', 'members-document-library' ),
+            'back_to_items'          => __( 'Back to Folders', 'members-document-library' ),
+            'desc_field_description' => __( 'The folders layout shows this under the name, to people who may see the folder.', 'members-document-library' ),
         ),
         'hierarchical' => true,
         // A document is in one folder, so includes/admin.php adds a dropdown instead of checkboxes.

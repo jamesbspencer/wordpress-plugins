@@ -135,6 +135,54 @@ class LibraryTest extends WP_UnitTestCase {
         $this->assertSame( 3, $this->rest( array( 'layout' => 'folders', 'mdl_folder' => $child ) )->get_data()['total'] );
     }
 
+    public function test_folders_layout_shows_descriptions() {
+        $folder = $this->make_folder( 'Minutes' );
+        $plain  = $this->make_folder( 'Plain' );
+        wp_update_term( $plain, 'mdl_folder', array( 'description' => '' ) );
+        wp_update_term( $folder, 'mdl_folder', array( 'description' => "Meeting <strong>minutes</strong> &amp; <a href=\"https://example.com\">notes</a>" ) );
+        $this->make_document( array( 'folder' => $folder ) );
+        $this->make_document( array( 'folder' => $plain ) );
+
+        $html = members_document_library_render( array( 'layout' => 'folders' ) );
+        $this->assertStringContainsString( '<span class="mdl-folder-description">Meeting minutes &amp; notes</span></summary>', $html );
+        $this->assertSame( 1, substr_count( $html, 'mdl-folder-description' ) );
+
+        // WordPress cleans descriptions when it saves them, so store this one directly.
+        $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->term_taxonomy, array( 'description' => 'Q & A "x"' ), array( 'term_id' => $folder ) );
+        clean_term_cache( $folder, 'mdl_folder' );
+        $this->assertStringContainsString( '>Q &amp; A &quot;x&quot;</span>', members_document_library_render( array( 'layout' => 'folders' ) ) );
+    }
+
+    public function test_description_needs_access_to_the_folder() {
+        $top    = $this->make_folder( 'Topfolder', array( 'editor' ) );
+        $folder = $this->make_folder( 'Board', array(), $top );
+        wp_update_term( $top, 'mdl_folder', array( 'description' => 'Secrettop' ) );
+        wp_update_term( $folder, 'mdl_folder', array( 'description' => 'Secretboard' ) );
+        $this->make_document( array( 'title' => 'Shared', 'folder' => $folder, 'roles' => array( 'author' ) ) );
+        $this->make_document( array( 'title' => 'Internal', 'folder' => $folder ) );
+        $own = $this->make_folder( 'Authors', array( 'author' ), $top );
+        wp_update_term( $own, 'mdl_folder', array( 'description' => 'For authors' ) );
+        $this->make_document( array( 'title' => 'Draft guide', 'folder' => $own ) );
+
+        // The document's own roles show an author the folder's name, but not what it says.
+        $this->log_in( 'author' );
+        $html = members_document_library_render( array( 'layout' => 'folders' ) );
+        $this->assertStringContainsString( 'Board', $html );
+        $this->assertStringContainsString( 'Shared', $html );
+        $this->assertStringContainsString( 'For authors', $html );
+        $this->assertStringNotContainsString( 'Secret', $html );
+        $html = $this->rest( array( 'layout' => 'folders' ) )->get_data()['html'];
+        $this->assertStringContainsString( 'For authors', $html );
+        $this->assertStringNotContainsString( 'Secret', $html );
+
+        foreach ( array( 'editor', 'administrator' ) as $role ) {
+            $this->log_in( $role );
+            $html = members_document_library_render( array( 'layout' => 'folders' ) );
+            $this->assertStringContainsString( 'Secrettop', $html, $role );
+            $this->assertStringContainsString( 'Secretboard', $html, $role );
+        }
+    }
+
     public function test_starting_folder_is_a_limit() {
         $root    = $this->make_folder( 'Root' );
         $inside  = $this->make_folder( 'Inside', array(), $root );

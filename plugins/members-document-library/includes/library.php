@@ -320,12 +320,20 @@ function members_document_library_folders_html( array $ids, array $options ): st
         $html = '';
         foreach ( members_document_library_subfolders( array_keys( $contents['folders'] ), $parent, $options['root'] ) as $folder ) {
             $html .= '<details class="mdl-folder-item"><summary>' . esc_html( $folder->name )
-                . ' <span class="mdl-count">(' . esc_html( number_format_i18n( $contents['folders'][ $folder->term_id ] ) ) . ')</span></summary>'
+                . ' <span class="mdl-count">(' . esc_html( number_format_i18n( $contents['folders'][ $folder->term_id ] ) ) . ')</span>'
+                . members_document_library_folder_description_html( $folder ) . '</summary>'
                 . $folders( $folder->term_id ) . $list( $folder->term_id ) . '</details>';
         }
         return $html;
     };
     return $folders( 0 ) . $list( 0 );
+}
+
+/** A folder's description as plain text. Someone who may see only something inside it gets just its name. */
+function members_document_library_folder_description_html( WP_Term $folder ): string {
+    $text = wp_strip_all_tags( $folder->description, true );
+    return '' !== $text && members_document_library_user_can_view_folder( get_current_user_id(), $folder->term_id )
+        ? ' <span class="mdl-folder-description">' . esc_html( $text ) . '</span>' : '';
 }
 
 function members_document_library_title( WP_Post $document ): string {

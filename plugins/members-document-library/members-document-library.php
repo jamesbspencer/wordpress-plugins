@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Members Document Library
  * Description: A searchable document library whose folders and files follow the roles set with the Members plugin.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Requires Plugins: members

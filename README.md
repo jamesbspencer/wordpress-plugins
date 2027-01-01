@@ -32,7 +32,7 @@ Administrators add documents. Everyone else can browse, search, preview and down
 
 **Use:**
 
-1. Under Documents > Folders, add folders and choose the roles that can see each one.
+1. Under Documents > Folders, add folders and choose the roles that can see each one. The `folders` layout shows a folder's description, if it has one, under its name.
 2. Add documents one at a time, or drop in several files under Documents > Add Many.
 3. Put the Document Library block on a page, or use the shortcode:
 
@@ -52,7 +52,7 @@ Administrators add documents. Everyone else can browse, search, preview and down
 - People without access do not see the document in the library, search, feeds or sitemaps, and its links show a "page not found" error.
 - Administrators see every document, and so does any role with the `restrict_content` capability. To let another role manage documents, give it the `manage_document_library` capability in Members. To choose roles for single documents, it also needs `restrict_content`.
 - The saved roles still apply if Members is turned off.
-- If a document has roles of its own, people with those roles also see the name of the folder it is in, and of the folders above it.
+- People who may see something inside a folder, but not the folder itself, still see its name. This happens when a document, or a folder inside another, has roles of its own. They do not see the folder's description.
 - A document's featured image is an ordinary, public Media Library file. Do not use one that shows anything private.
 
 ### Where files are kept

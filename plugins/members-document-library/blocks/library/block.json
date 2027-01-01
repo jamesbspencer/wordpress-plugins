@@ -1,0 +1,18 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "members-document-library/library",
+    "title": "Document Library",
+    "category": "widgets",
+    "icon": "media-document",
+    "description": "A searchable list of the documents each person may see.",
+    "textdomain": "members-document-library",
+    "attributes": {
+        "layout": { "type": "string", "enum": [ "table", "grid", "folders" ], "default": "table" },
+        "folder": { "type": "string", "default": "" },
+        "per_page": { "type": "integer", "default": 20 }
+    },
+    "supports": { "html": false, "align": [ "wide", "full" ] },
+    "editorScript": "file:./editor.js",
+    "style": "members-document-library"
+}

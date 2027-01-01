@@ -4,7 +4,7 @@ Repository guidance for AI coding agents working in `wordpress-plugins`: small, 
 
 ## Verification
 
-The `Plugins` GitHub workflow lints, tests and packages every plugin on pull requests and pushes to `main`. It finds plugins by their headers, so a new plugin needs no workflow changes. Before committing, run the same checks:
+The `Plugins` GitHub workflow lints, tests and packages every plugin on pull requests and pushes to `main`. It finds plugins by their headers, so a new plugin needs no workflow changes. Its `All checks passed` job fails if any plugin fails. Before committing, run the same checks:
 
 1. Lint (requires PHP 8.1 or later with the XML extensions, Composer and `jq`):
 

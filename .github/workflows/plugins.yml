@@ -57,6 +57,21 @@ jobs:
       name: ${{ matrix.plugin.name }}
       php: ${{ matrix.plugin.php }}
 
+  # The one check that branch protection requires, so new plugins are covered automatically.
+  # It must always run, because GitHub treats a skipped required check as passed.
+  passed:
+    name: All checks passed
+    if: always()
+    needs: [check, discover, plugin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          [[ "$RESULTS" == 'success success success' ]]
+
   release:
     name: Release
     if: github.ref_type == 'tag'

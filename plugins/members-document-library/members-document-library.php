@@ -18,6 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 define( 'MEMBERS_DOCUMENT_LIBRARY_VERSION', '1.0.0' );
 
 require_once __DIR__ . '/includes/content-types.php';
+require_once __DIR__ . '/includes/access.php';
 
 register_activation_hook( __FILE__, 'members_document_library_activate' );
 register_deactivation_hook( __FILE__, 'flush_rewrite_rules' );

@@ -14,13 +14,18 @@ class HideRestrictedForumsTest extends WP_UnitTestCase {
     public static function wpSetUpBeforeClass( $factory ) {
         wp_set_current_user( $factory->user->create( array( 'role' => 'administrator' ) ) );
 
-        self::$forums['open']     = bbp_insert_forum( array( 'post_title' => 'Open' ) );
-        self::$forums['staff']    = bbp_insert_forum( array( 'post_title' => 'Staff' ) );
-        self::$forums['nested']   = bbp_insert_forum( array( 'post_title' => 'Nested', 'post_parent' => self::$forums['staff'] ) );
-        self::$forums['own_role'] = bbp_insert_forum( array( 'post_title' => 'Own role', 'post_parent' => self::$forums['staff'] ) );
+        self::$forums['open']     = bbp_insert_forum( array( 'post_title' => 'Findme open' ) );
+        self::$forums['staff']    = bbp_insert_forum( array( 'post_title' => 'Findme staff' ) );
+        self::$forums['nested']   = bbp_insert_forum( array( 'post_title' => 'Findme nested', 'post_parent' => self::$forums['staff'] ) );
+        self::$forums['own_role'] = bbp_insert_forum( array( 'post_title' => 'Findme own role', 'post_parent' => self::$forums['staff'] ) );
+
+        // Hidden by bbPress itself, not by Members.
+        self::$forums['bbp_hidden'] = bbp_insert_forum( array( 'post_title' => 'Findme hidden', 'post_status' => 'hidden' ) );
+        self::$forums['bbp_nested'] = bbp_insert_forum( array( 'post_title' => 'Findme hidden nested', 'post_parent' => self::$forums['bbp_hidden'] ) );
 
         add_post_meta( self::$forums['staff'], '_members_access_role', 'editor' );
         add_post_meta( self::$forums['own_role'], '_members_access_role', 'subscriber' );
+        add_post_meta( self::$forums['bbp_nested'], '_members_access_role', 'subscriber' );
 
         foreach ( self::$forums as $name => $forum_id ) {
             self::$topics[ $name ]  = bbp_insert_topic(
@@ -84,7 +89,7 @@ class HideRestrictedForumsTest extends WP_UnitTestCase {
     public function test_nested_forum_with_its_own_role_follows_that_role() {
         $this->log_in( 'subscriber' );
         $this->assertSameSets(
-            array( self::$forums['staff'], self::$forums['nested'] ),
+            array( self::$forums['staff'], self::$forums['nested'], self::$forums['bbp_hidden'], self::$forums['bbp_nested'] ),
             array_intersect( bbp_get_excluded_forum_ids(), self::$forums )
         );
         $this->assertVisible( array( 'open', 'own_role' ), self::$topics, array( 'post_type' => 'topic' ) );
@@ -92,13 +97,40 @@ class HideRestrictedForumsTest extends WP_UnitTestCase {
 
     public function test_nested_forum_with_its_own_role_is_listed() {
         $this->log_in( 'subscriber' );
-        $query = new WP_Query( array( 'post_type' => 'forum', 'fields' => 'ids', 'posts_per_page' => -1 ) );
-        if ( ! in_array( self::$forums['own_role'], $query->posts, true ) ) {
-            $this->markTestIncomplete(
-                'Known problem: bbPress leaves a nested forum out of forum lists when its parent is hidden, even if its own role allows it.'
-            );
+        $this->assertVisible( array( 'open', 'own_role' ), self::$forums, array( 'post_type' => 'forum' ) );
+    }
+
+    public function test_nested_forum_with_its_own_role_opens_from_its_link() {
+        $this->log_in( 'subscriber' );
+        $this->go_to( get_permalink( self::$forums['own_role'] ) );
+        $this->assertFalse( is_404() );
+    }
+
+    public function test_nested_forum_with_its_own_role_is_found_by_search() {
+        $this->log_in( 'subscriber' );
+        $search = array( 'post_type' => array( 'forum', 'topic', 'reply' ), 's' => 'Findme' );
+        $this->assertVisible( array( 'open', 'own_role' ), self::$forums, $search );
+        $this->assertVisible( array( 'open', 'own_role' ), self::$topics, $search );
+        $this->assertVisible( array( 'open', 'own_role' ), self::$replies, $search );
+    }
+
+    public function test_forum_inside_one_excluded_by_another_plugin_stays_hidden() {
+        $this->log_in( 'subscriber' );
+        add_filter(
+            'bbp_get_excluded_forum_ids',
+            function ( $forum_ids ) {
+                return array_merge( $forum_ids, array( self::$forums['staff'] ) );
+            }
+        );
+        $this->assertVisible( array( 'open' ), self::$forums, array( 'post_type' => 'forum' ) );
+    }
+
+    public function test_mixed_query_keeps_restricted_topics_hidden() {
+        $this->log_in( 'subscriber' );
+        foreach ( array( false, true ) as $suppress_filters ) {
+            $mixed = array( 'post_type' => array( 'forum', 'topic' ), 'suppress_filters' => $suppress_filters );
+            $this->assertVisible( array( 'open', 'own_role' ), self::$topics, $mixed );
         }
-        $this->assertContains( self::$forums['own_role'], $query->posts );
     }
 
     public function test_keymaster_sees_every_forum() {

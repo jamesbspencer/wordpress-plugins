@@ -51,3 +51,53 @@ function hide_restricted_forums_exclude( $forum_ids ) {
 
     return array_values( array_unique( array_merge( $forum_ids, $restricted[ $key ] ) ) );
 }
+
+
+/**
+ * Show a forum that has roles of its own, even when the forum it is inside is hidden.
+ *
+ * bbPress also drops everything whose stored forum ID is an excluded forum. For a topic or reply
+ * that is its forum, but for a forum it is the parent. Excluded forums are already left out by
+ * their own IDs, so a forum query does not need the forums this plugin adds to that rule.
+ *
+ * Runs just after bbPress adds the rule, at priority 4.
+ *
+ * @param WP_Query $query The query about to run.
+ */
+add_action( 'pre_get_posts', 'hide_restricted_forums_allow_nested', 5 );
+function hide_restricted_forums_allow_nested( $query ) {
+    if ( ! function_exists( 'bbp_exclude_forum_ids' ) ) {
+        return;
+    }
+
+    $post_types = array_values( (array) $query->get( 'post_type' ) );
+    if ( ! in_array( bbp_get_forum_post_type(), $post_types, true ) ) {
+        return;
+    }
+
+    // Topics and replies still need the rule, unless bbPress also checks them separately, as it
+    // does in searches. That check does not run when a query suppresses filters.
+    $checked_separately = $query->get( '_bbp_forum_visibility_forum_ids' ) && ! $query->get( 'suppress_filters' );
+    if ( array( bbp_get_forum_post_type() ) !== $post_types && ! $checked_separately ) {
+        return;
+    }
+
+    $rule       = bbp_exclude_forum_ids( 'meta_query' );
+    $meta_query = $query->get( 'meta_query' );
+    $position   = $rule && is_array( $meta_query ) ? array_search( $rule, $meta_query, true ) : false;
+    if ( false === $position ) {
+        return;
+    }
+
+    // Keep the forums that bbPress or another plugin excludes.
+    remove_filter( 'bbp_get_excluded_forum_ids', 'hide_restricted_forums_exclude', 20 );
+    $others = bbp_get_excluded_forum_ids();
+    add_filter( 'bbp_get_excluded_forum_ids', 'hide_restricted_forums_exclude', 20 );
+
+    if ( $others ) {
+        $meta_query[ $position ]['value'] = $others;
+    } else {
+        unset( $meta_query[ $position ] );
+    }
+    $query->set( 'meta_query', $meta_query );
+}

@@ -16,7 +16,7 @@ The [Members](https://wordpress.org/plugins/members/) plugin can limit a [bbPres
 
 **Use:** edit a forum and choose the allowed roles in the Members "Content Permissions" box. There are no settings.
 
-- A forum inside a restricted forum is hidden too, unless it has roles of its own.
+- A forum inside a restricted forum is hidden too, unless it has roles of its own. People with one of those roles can find it in search and open its link, but its breadcrumbs still name the forum it is inside. bbPress's main forum list shows only top-level forums.
 - Opening a hidden forum's link without the right role shows a "page not found" error.
 - bbPress Keymasters always see every forum.
 - The plugin only hides forums. Members does the blocking, so keep it active.

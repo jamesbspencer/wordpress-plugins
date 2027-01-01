@@ -146,6 +146,11 @@ class LibraryTest extends WP_UnitTestCase {
         $html = members_document_library_render( array( 'layout' => 'folders' ) );
         $this->assertStringContainsString( '<span class="mdl-folder-description">Meeting minutes &amp; notes</span></summary>', $html );
         $this->assertSame( 1, substr_count( $html, 'mdl-folder-description' ) );
+
+        // WordPress cleans descriptions when it saves them, so store this one directly.
+        $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->term_taxonomy, array( 'description' => 'Q & A "x"' ), array( 'term_id' => $folder ) );
+        clean_term_cache( $folder, 'mdl_folder' );
+        $this->assertStringContainsString( '>Q &amp; A &quot;x&quot;</span>', members_document_library_render( array( 'layout' => 'folders' ) ) );
     }
 
     public function test_description_needs_access_to_the_folder() {
@@ -155,12 +160,19 @@ class LibraryTest extends WP_UnitTestCase {
         wp_update_term( $folder, 'mdl_folder', array( 'description' => 'Secretboard' ) );
         $this->make_document( array( 'title' => 'Shared', 'folder' => $folder, 'roles' => array( 'author' ) ) );
         $this->make_document( array( 'title' => 'Internal', 'folder' => $folder ) );
+        $own = $this->make_folder( 'Authors', array( 'author' ), $top );
+        wp_update_term( $own, 'mdl_folder', array( 'description' => 'For authors' ) );
+        $this->make_document( array( 'title' => 'Draft guide', 'folder' => $own ) );
 
         // The document's own roles show an author the folder's name, but not what it says.
         $this->log_in( 'author' );
         $html = members_document_library_render( array( 'layout' => 'folders' ) );
         $this->assertStringContainsString( 'Board', $html );
         $this->assertStringContainsString( 'Shared', $html );
+        $this->assertStringContainsString( 'For authors', $html );
+        $this->assertStringNotContainsString( 'Secret', $html );
+        $html = $this->rest( array( 'layout' => 'folders' ) )->get_data()['html'];
+        $this->assertStringContainsString( 'For authors', $html );
         $this->assertStringNotContainsString( 'Secret', $html );
 
         foreach ( array( 'editor', 'administrator' ) as $role ) {

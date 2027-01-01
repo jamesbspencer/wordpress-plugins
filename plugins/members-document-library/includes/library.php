@@ -329,7 +329,7 @@ function members_document_library_folders_html( array $ids, array $options ): st
     return $folders( 0 ) . $list( 0 );
 }
 
-/** A folder's description as plain text. Someone who may open only one document in it sees just its name. */
+/** A folder's description as plain text. Someone who may see only something inside it gets just its name. */
 function members_document_library_folder_description_html( WP_Term $folder ): string {
     $text = wp_strip_all_tags( $folder->description, true );
     return '' !== $text && members_document_library_user_can_view_folder( get_current_user_id(), $folder->term_id )

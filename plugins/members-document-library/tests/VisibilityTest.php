@@ -229,6 +229,33 @@ class VisibilityTest extends WP_UnitTestCase {
         $this->assertNull( $read( 'mdl_folder' ) );
         $this->assertNull( $read( 'mdl_tag' ) );
         $this->assertSame( 'Secret', $read( 'category' ) );
+
+        // Blocks other than navigation links get the taxonomy from a block around them.
+        $read = fn( $taxonomy ) => apply_filters( 'block_bindings_source_value', 'Secret', 'core/term-data', array( 'field' => 'description' ), (object) array( 'attributes' => array(), 'context' => array( 'termId' => 1, 'taxonomy' => $taxonomy ) ), 'content' );
+        $this->assertNull( $read( 'mdl_folder' ) );
+        $this->assertNull( $read( 'mdl_tag' ) );
+        $this->assertSame( 'Secret', $read( 'category' ) );
+    }
+
+    public function test_description_block_needs_access_to_the_folder() {
+        $type = WP_Block_Type_Registry::get_instance()->get_registered( 'core/term-description' );
+        if ( ! in_array( 'termId', (array) $type->uses_context, true ) ) {
+            $this->markTestSkipped( 'In this version of WordPress, the block shows only the term of the current page.' );
+        }
+
+        $folder = $this->make_folder( 'Board', array( 'editor' ) );
+        wp_update_term( $folder, 'mdl_folder', array( 'description' => 'Secrettext' ) );
+        $this->make_document( array( 'folder' => $folder, 'roles' => array( 'contributor' ) ) );
+        $render = static function () use ( $folder ) {
+            $parsed = parse_blocks( '<!-- wp:term-description /-->' )[0];
+            return ( new WP_Block( $parsed, array( 'termId' => $folder, 'taxonomy' => 'mdl_folder' ) ) )->render();
+        };
+
+        $this->assertSame( '', $render() );
+        $this->log_in( 'contributor' );
+        $this->assertSame( '', $render() );
+        $this->log_in( 'editor' );
+        $this->assertStringContainsString( 'Secrettext', $render() );
     }
 
     public function test_image_page_keeps_its_next_link() {

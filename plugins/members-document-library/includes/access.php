@@ -1,6 +1,6 @@
 <?php
 /**
- * Who can see a document. Everything else in the plugin asks these functions.
+ * Who can see a document or folder. Everything else in the plugin asks these functions.
  *
  * The saved roles are read here rather than through Members, so a restricted document stays
  * restricted when Members, or its content permissions feature, is off.
@@ -33,11 +33,14 @@ function members_document_library_folder_roles( int $folder_id ): array {
     return members_document_library_folder_rule( $folder_id )['roles'] ?? array();
 }
 
-/** Whether a person's roles let them see a folder itself, and not just one document in it. */
+/** Whether a person's roles let them see a folder itself, and not just something inside it. */
 function members_document_library_user_can_view_folder( int $user_id, int $folder_id ): bool {
+    if ( members_document_library_sees_everything( $user_id ) ) {
+        return true;
+    }
     $roles = members_document_library_folder_roles( $folder_id );
     $user  = $user_id ? get_userdata( $user_id ) : false;
-    return ! $roles || members_document_library_sees_everything( $user_id ) || array_intersect( $roles, $user ? $user->roles : array() );
+    return ! $roles || array_intersect( $roles, $user ? $user->roles : array() );
 }
 
 /** The roles chosen for a document in Members' Content Permissions box. */

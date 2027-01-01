@@ -1,0 +1,198 @@
+<?php
+/**
+ * Keeps document files under random names in a folder that visitors cannot open directly.
+ *
+ * @package Members_Document_Library
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * The folder that holds the files. Set MEMBERS_DOCUMENT_LIBRARY_DIR in wp-config.php to move it
+ * out of the public web folder.
+ */
+function members_document_library_dir( ?string $configured = null ): string {
+    if ( null === $configured && defined( 'MEMBERS_DOCUMENT_LIBRARY_DIR' ) ) {
+        $configured = (string) MEMBERS_DOCUMENT_LIBRARY_DIR;
+    }
+    if ( $configured ) {
+        return untrailingslashit( $configured ) . ( is_multisite() ? '/site-' . get_current_blog_id() : '' );
+    }
+    return wp_upload_dir( null, false )['basedir'] . '/members-document-library';
+}
+
+/**
+ * Create the folder, with rules that block it on Apache.
+ *
+ * @return true|WP_Error
+ */
+function members_document_library_prepare_dir() {
+    $dir   = members_document_library_dir();
+    $error = new WP_Error( 'members_document_library_dir', __( 'The document folder could not be created, or the web server may not write to it.', 'members-document-library' ) );
+    if ( ! wp_mkdir_p( $dir ) || ! wp_is_writable( $dir ) ) {
+        return $error;
+    }
+
+    $files = array(
+        'index.php' => "<?php\n// Nothing to see here.\n",
+        '.htaccess' => "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n"
+            . "<IfModule !mod_authz_core.c>\n    Order deny,allow\n    Deny from all\n</IfModule>\n",
+    );
+    foreach ( $files as $name => $contents ) {
+        if ( ! file_exists( "$dir/$name" ) && false === file_put_contents( "$dir/$name", $contents ) ) {
+            return $error;
+        }
+    }
+    return true;
+}
+
+/**
+ * Save an uploaded file as a document's file, replacing any earlier one. If anything fails, the
+ * earlier file stays.
+ *
+ * @param array $file One entry of $_FILES.
+ * @return true|WP_Error
+ */
+function members_document_library_store_file( int $document_id, array $file ) {
+    $upload_error = (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE );
+    if ( in_array( $upload_error, array( UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ), true ) ) {
+        return new WP_Error( 'members_document_library_size', sprintf(
+            /* translators: %s: the largest allowed file size, such as 8 MB. */
+            __( 'The file is too large. This site accepts files up to %s.', 'members-document-library' ),
+            size_format( wp_max_upload_size() )
+        ) );
+    }
+
+    $tmp = (string) ( $file['tmp_name'] ?? '' );
+    // The filter lets tests supply a file that PHP did not receive as an upload.
+    $is_upload = is_uploaded_file( $tmp ) || apply_filters( 'members_document_library_is_upload', false, $tmp );
+    if ( UPLOAD_ERR_OK !== $upload_error || ! $is_upload ) {
+        return new WP_Error( 'members_document_library_upload', __( 'The file did not arrive in full. Please try again.', 'members-document-library' ) );
+    }
+    $size = (int) filesize( $tmp );
+    if ( ! $size ) {
+        return new WP_Error( 'members_document_library_empty', __( 'The file is empty.', 'members-document-library' ) );
+    }
+
+    $name  = sanitize_text_field( wp_basename( (string) $file['name'] ) );
+    $check = wp_check_filetype_and_ext( $tmp, $name );
+    if ( ! $check['type'] || ! $check['ext'] ) {
+        return new WP_Error( 'members_document_library_type', __( 'This type of file is not allowed, or its contents do not match its name.', 'members-document-library' ) );
+    }
+    if ( $check['proper_filename'] ) {
+        $name = $check['proper_filename'];
+    }
+
+    $ready = members_document_library_prepare_dir();
+    if ( is_wp_error( $ready ) ) {
+        return $ready;
+    }
+
+    $stored = bin2hex( random_bytes( 16 ) );
+    $path   = members_document_library_dir() . '/' . $stored;
+    $moved  = is_uploaded_file( $tmp ) ? move_uploaded_file( $tmp, $path ) : rename( $tmp, $path );
+    if ( ! $moved ) {
+        return new WP_Error( 'members_document_library_move', __( 'The file could not be saved.', 'members-document-library' ) );
+    }
+    chmod( $path, 0640 );
+
+    $old_path = members_document_library_file_path( $document_id );
+    update_post_meta( $document_id, '_mdl_file', $stored );
+    update_post_meta( $document_id, '_mdl_name', wp_slash( $name ) );
+    update_post_meta( $document_id, '_mdl_type', $check['type'] );
+    update_post_meta( $document_id, '_mdl_size', $size );
+    if ( $old_path ) {
+        wp_delete_file( $old_path );
+    }
+    return true;
+}
+
+/** Where a document's file is, or null if it has none. */
+function members_document_library_file_path( int $document_id ): ?string {
+    $stored = get_post_meta( $document_id, '_mdl_file', true );
+    if ( ! is_string( $stored ) || ! preg_match( '/\A[a-f0-9]{32}\z/', $stored ) ) {
+        return null;
+    }
+    $path = members_document_library_dir() . '/' . $stored;
+    return is_file( $path ) ? $path : null;
+}
+
+/** Runs only for permanent deletion. Documents in the Trash keep their files. */
+add_action( 'before_delete_post', 'members_document_library_delete_file' );
+function members_document_library_delete_file( $post_id ): void {
+    $path = 'mdl_document' === get_post_type( $post_id ) ? members_document_library_file_path( (int) $post_id ) : null;
+    if ( $path ) {
+        wp_delete_file( $path );
+    }
+}
+
+/** The web address of a folder, or null if it is outside every public folder. */
+function members_document_library_public_url( string $dir ): ?string {
+    $uploads = wp_upload_dir( null, false );
+    $public  = array(
+        $uploads['basedir'] => $uploads['baseurl'],
+        WP_CONTENT_DIR      => content_url(),
+        ABSPATH             => site_url(),
+    );
+
+    // WordPress may be in a subfolder of the public web folder.
+    $root = isset( $_SERVER['DOCUMENT_ROOT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['DOCUMENT_ROOT'] ) ) : '';
+    if ( $root ) {
+        $home            = wp_parse_url( home_url() );
+        $public[ $root ] = $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' );
+    }
+
+    $resolve = static function ( $path ) {
+        $real = realpath( $path );
+        return untrailingslashit( wp_normalize_path( $real ? $real : $path ) );
+    };
+    $dir = $resolve( $dir );
+    foreach ( $public as $path => $url ) {
+        $path = $resolve( $path );
+        if ( $path && ( $dir === $path || str_starts_with( $dir, $path . '/' ) ) ) {
+            return untrailingslashit( $url ) . substr( $dir, strlen( $path ) );
+        }
+    }
+    return null;
+}
+
+/**
+ * Check whether files can be opened without going through WordPress, by requesting a test file.
+ *
+ * @return string "protected", "exposed", or "unknown" if the site gave no clear answer.
+ */
+function members_document_library_check_exposure(): string {
+    $dir = members_document_library_dir();
+    if ( is_wp_error( members_document_library_prepare_dir() ) ) {
+        return 'unknown';
+    }
+    $url = members_document_library_public_url( $dir );
+    if ( null === $url ) {
+        return 'protected';
+    }
+
+    // Servers often have a rule for common extensions, so the test file looks like a document.
+    $name     = 'check-' . bin2hex( random_bytes( 16 ) ) . '.pdf';
+    $contents = bin2hex( random_bytes( 16 ) );
+    if ( false === file_put_contents( "$dir/$name", $contents ) ) {
+        return 'unknown';
+    }
+    $response = wp_remote_get( "$url/$name", array(
+        'timeout'     => 5,
+        'redirection' => 0,
+        /** This filter is documented in wp-includes/class-wp-http-streams.php */
+        'sslverify'   => apply_filters( 'https_local_ssl_verify', false ),
+    ) );
+    wp_delete_file( "$dir/$name" );
+
+    if ( is_wp_error( $response ) ) {
+        return 'unknown';
+    }
+    if ( str_contains( wp_remote_retrieve_body( $response ), $contents ) ) {
+        return 'exposed';
+    }
+    // A redirect, a login prompt or a server error says nothing about the file itself.
+    return in_array( (int) wp_remote_retrieve_response_code( $response ), array( 200, 403, 404, 410 ), true ) ? 'protected' : 'unknown';
+}

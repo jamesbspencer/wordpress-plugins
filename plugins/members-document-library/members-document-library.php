@@ -23,6 +23,7 @@ require_once __DIR__ . '/includes/visibility.php';
 require_once __DIR__ . '/includes/storage.php';
 require_once __DIR__ . '/includes/download.php';
 require_once __DIR__ . '/includes/admin.php';
+require_once __DIR__ . '/includes/library.php';
 
 register_activation_hook( __FILE__, 'members_document_library_activate' );
 register_deactivation_hook( __FILE__, 'flush_rewrite_rules' );

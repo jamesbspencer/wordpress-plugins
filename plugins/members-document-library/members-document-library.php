@@ -1,0 +1,43 @@
+<?php
+/**
+ * Plugin Name: Members Document Library
+ * Description: A searchable document library whose folders and files follow the roles set with the Members plugin.
+ * Version: 1.0.0
+ * Requires at least: 6.5
+ * Requires PHP: 8.1
+ * Requires Plugins: members
+ * License: GPL-2.0-or-later
+ *
+ * @package Members_Document_Library
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+define( 'MEMBERS_DOCUMENT_LIBRARY_VERSION', '1.0.0' );
+
+require_once __DIR__ . '/includes/content-types.php';
+
+register_activation_hook( __FILE__, 'members_document_library_activate' );
+register_deactivation_hook( __FILE__, 'flush_rewrite_rules' );
+
+/** Let administrators manage documents, and make document links work. */
+function members_document_library_activate(): void {
+    $administrator = get_role( 'administrator' );
+    if ( $administrator ) {
+        $administrator->add_cap( 'manage_document_library' );
+    }
+
+    members_document_library_register();
+    flush_rewrite_rules();
+    update_option( 'members_document_library_version', MEMBERS_DOCUMENT_LIBRARY_VERSION );
+}
+
+// Network activation runs the activation hook for one site only, so the others catch up here.
+add_action( 'admin_init', 'members_document_library_maybe_activate' );
+function members_document_library_maybe_activate(): void {
+    if ( get_option( 'members_document_library_version' ) !== MEMBERS_DOCUMENT_LIBRARY_VERSION ) {
+        members_document_library_activate();
+    }
+}

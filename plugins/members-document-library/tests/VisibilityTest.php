@@ -215,4 +215,27 @@ class VisibilityTest extends WP_UnitTestCase {
         $secret = $this->make_folder( 'Secretfolder', array( 'editor' ) );
         $this->assertSame( home_url( '/' ), get_term_link( $secret, 'mdl_folder' ) );
     }
+
+    public function test_folder_tree_list_keeps_its_ids() {
+        $parent = $this->make_folder( 'Parent' );
+        $child  = $this->make_folder( 'Child', array(), $parent );
+        $tree   = get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'fields' => 'id=>parent' ) );
+        ksort( $tree );
+        $this->assertSame( array( $parent => 0, $child => $parent ), $tree );
+    }
+
+    public function test_blocks_cannot_read_folder_details_by_id() {
+        $read = fn( $type ) => apply_filters( 'block_bindings_source_value', 'Secret', 'core/term-data', array( 'field' => 'name' ), (object) array( 'attributes' => array( 'type' => $type ) ), 'url' );
+        $this->assertNull( $read( 'mdl_folder' ) );
+        $this->assertNull( $read( 'mdl_tag' ) );
+        $this->assertSame( 'Secret', $read( 'category' ) );
+    }
+
+    public function test_image_page_keeps_its_next_link() {
+        // Only the previous link names the document. The next one goes to another image.
+        $image           = self::factory()->attachment->create_object( 'pic.png', $this->hidden, array( 'post_mime_type' => 'image/png', 'post_title' => 'pic' ) );
+        $GLOBALS['post'] = get_post( $image );
+        $this->assertSame( '', apply_filters( 'previous_post_link', 'link' ) );
+        $this->assertSame( 'link', apply_filters( 'next_post_link', 'link' ) );
+    }
 }

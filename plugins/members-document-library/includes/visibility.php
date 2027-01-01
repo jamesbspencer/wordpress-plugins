@@ -94,11 +94,9 @@ function members_document_library_filter_read( $caps, $cap, $user_id, $args ) {
     return $caps;
 }
 
-/** On the page of an image, these link to the document it was uploaded to. */
+/** On the page of an image, the previous link goes to the document it was uploaded to. */
 add_filter( 'previous_post_link', 'members_document_library_filter_parent_link' );
-add_filter( 'next_post_link', 'members_document_library_filter_parent_link' );
 add_filter( 'previous_post_rel_link', 'members_document_library_filter_parent_link' );
-add_filter( 'next_post_rel_link', 'members_document_library_filter_parent_link' );
 function members_document_library_filter_parent_link( $link ) {
     $post = get_post();
     return $post && 'attachment' === $post->post_type && in_array( $post->post_parent, members_document_library_hidden_ids(), true ) ? '' : $link;
@@ -129,6 +127,7 @@ function members_document_library_filter_terms( $terms, $taxonomies, $args ) {
         || ! empty( $args['object_ids'] )
         || ! empty( $args['name'] )
         || 'all' === ( $args['get'] ?? '' )
+        || 'id=>parent' === $fields
         || members_document_library_acts_for_site()
         || members_document_library_sees_everything( get_current_user_id() ) ) {
         return $terms;
@@ -161,6 +160,13 @@ function members_document_library_filter_terms( $terms, $taxonomies, $args ) {
 add_filter( 'term_link', 'members_document_library_filter_term_link', 10, 3 );
 function members_document_library_filter_term_link( $link, $term, $taxonomy ) {
     return in_array( $taxonomy, array( 'mdl_folder', 'mdl_tag' ), true ) ? home_url( '/' ) : $link;
+}
+
+/** From WordPress 6.9, a block can also show a term's name by its ID, for anyone who can write the block. */
+add_filter( 'block_bindings_source_value', 'members_document_library_filter_binding', 10, 4 );
+function members_document_library_filter_binding( $value, $source, $args, $block ) {
+    return 'core/term-data' === $source
+        && in_array( $block->attributes['type'] ?? '', array( 'mdl_folder', 'mdl_tag' ), true ) ? null : $value;
 }
 
 /** The folders and tags of every document the current person may see. */

@@ -169,4 +169,31 @@ class StorageTest extends WP_UnitTestCase {
 
         $this->assertSame( array(), $this->files() );
     }
+
+    public function test_failed_save_keeps_old_file() {
+        $this->store( $this->upload( 'old.pdf', $this->pdf( 'old' ) ) );
+        add_filter( 'update_post_metadata', fn( $check, $id, $key ) => '_mdl_file' === $key ? false : $check, 10, 3 );
+        $this->assertWPError( $this->store( $this->upload( 'new.pdf', $this->pdf( 'new' ) ) ) );
+        $this->assertSame( $this->pdf( 'old' ), file_get_contents( members_document_library_file_path( $this->document_id ) ) );
+        $this->assertSame( 'old.pdf', get_post_meta( $this->document_id, '_mdl_name', true ) );
+        $this->assertCount( 1, $this->files() );
+    }
+
+    public function test_name_is_kept() {
+        foreach ( array( '50%de-rabais "x".pdf', "caf\u{e9} \\ a.pdf" ) as $name ) {
+            $this->store( $this->upload( $name, $this->pdf() ) );
+            $this->assertSame( trim( wp_basename( $name ) ), get_post_meta( $this->document_id, '_mdl_name', true ) );
+        }
+    }
+
+    public function test_copied_document_does_not_lose_its_file() {
+        // Plugins that duplicate posts copy the stored name too.
+        $this->store( $this->upload( 'a.pdf', $this->pdf() ) );
+        $copy = $this->make_document( array( 'file_contents' => false ) );
+        update_post_meta( $copy, '_mdl_file', get_post_meta( $this->document_id, '_mdl_file', true ) );
+        wp_delete_post( $copy, true );
+        $this->assertNotNull( members_document_library_file_path( $this->document_id ) );
+        wp_delete_post( $this->document_id, true );
+        $this->assertSame( array(), $this->files() );
+    }
 }

@@ -76,7 +76,7 @@ function members_document_library_store_file( int $document_id, array $file ) {
         return new WP_Error( 'members_document_library_empty', __( 'The file is empty.', 'members-document-library' ) );
     }
 
-    $name  = sanitize_text_field( wp_basename( (string) $file['name'] ) );
+    $name  = members_document_library_clean_name( (string) $file['name'] );
     $check = wp_check_filetype_and_ext( $tmp, $name );
     if ( ! $check['type'] || ! $check['ext'] ) {
         return new WP_Error( 'members_document_library_type', __( 'This type of file is not allowed, or its contents do not match its name.', 'members-document-library' ) );
@@ -98,20 +98,31 @@ function members_document_library_store_file( int $document_id, array $file ) {
     }
     chmod( $path, 0640 );
 
-    $old_path = members_document_library_file_path( $document_id );
-    update_post_meta( $document_id, '_mdl_file', $stored );
+    $old = (string) get_post_meta( $document_id, '_mdl_file', true );
+    if ( ! update_post_meta( $document_id, '_mdl_file', $stored ) ) {
+        wp_delete_file( $path );
+        return new WP_Error( 'members_document_library_save', __( 'The file could not be saved.', 'members-document-library' ) );
+    }
     update_post_meta( $document_id, '_mdl_name', wp_slash( $name ) );
     update_post_meta( $document_id, '_mdl_type', $check['type'] );
     update_post_meta( $document_id, '_mdl_size', $size );
-    if ( $old_path ) {
-        wp_delete_file( $old_path );
-    }
+    members_document_library_remove_stored( $old );
     return true;
+}
+
+/** An uploaded file's own name, without a path, HTML or line breaks. Keeps "%", unlike WordPress's function. */
+function members_document_library_clean_name( string $name ): string {
+    $name = wp_strip_all_tags( wp_check_invalid_utf8( wp_basename( $name ), true ), true );
+    return trim( preg_replace( '/[\x00-\x1f\x7f]+/', ' ', $name ) );
 }
 
 /** Where a document's file is, or null if it has none. */
 function members_document_library_file_path( int $document_id ): ?string {
-    $stored = get_post_meta( $document_id, '_mdl_file', true );
+    return members_document_library_stored_path( get_post_meta( $document_id, '_mdl_file', true ) );
+}
+
+/** Where the file with a stored name is, or null. */
+function members_document_library_stored_path( $stored ): ?string {
     if ( ! is_string( $stored ) || ! preg_match( '/\A[a-f0-9]{32}\z/', $stored ) ) {
         return null;
     }
@@ -122,8 +133,20 @@ function members_document_library_file_path( int $document_id ): ?string {
 /** Runs only for permanent deletion. Documents in the Trash keep their files. */
 add_action( 'before_delete_post', 'members_document_library_delete_file' );
 function members_document_library_delete_file( $post_id ): void {
-    $path = 'mdl_document' === get_post_type( $post_id ) ? members_document_library_file_path( (int) $post_id ) : null;
-    if ( $path ) {
+    if ( 'mdl_document' === get_post_type( $post_id ) ) {
+        members_document_library_remove_stored( (string) get_post_meta( $post_id, '_mdl_file', true ), (int) $post_id );
+    }
+}
+
+/** Delete a stored file, unless another document uses it. Plugins that copy posts copy its name too. */
+function members_document_library_remove_stored( string $stored, int $deleting = 0 ): void {
+    global $wpdb;
+    $path = members_document_library_stored_path( $stored );
+    if ( $path && ! $wpdb->get_var( $wpdb->prepare(
+        "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_mdl_file' AND meta_value = %s AND post_id != %d LIMIT 1",
+        $stored,
+        $deleting
+    ) ) ) {
         wp_delete_file( $path );
     }
 }

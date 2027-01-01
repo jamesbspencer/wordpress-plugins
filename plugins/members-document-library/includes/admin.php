@@ -52,19 +52,33 @@ function members_document_library_file_box( $post ): void {
 
 function members_document_library_limit_text(): string {
     /* translators: %s: the largest allowed file size, such as 8 MB. */
-    return sprintf( __( 'Largest file: %s.', 'members-document-library' ), size_format( wp_max_upload_size() ) );
+    return sprintf( __( 'Largest file: %s.', 'members-document-library' ), size_format( members_document_library_max_size() ) );
+}
+
+/** The largest file that fits. A whole request has its own limit, which must leave room for the other fields. */
+function members_document_library_max_size(): int {
+    $request = wp_convert_hr_to_bytes( ini_get( 'post_max_size' ) );
+    return $request ? min( wp_max_upload_size(), max( 1, $request - 100 * KB_IN_BYTES ) ) : wp_max_upload_size();
 }
 
 function members_document_library_folder_box( $post ): void {
     $folders = wp_get_object_terms( $post->ID, 'mdl_folder', array( 'fields' => 'ids' ) );
     echo '<p><label for="mdl_folder">' . esc_html__( 'Folder', 'members-document-library' ) . '</label><br>';
-    members_document_library_folder_dropdown( $folders ? (int) $folders[0] : 0 );
+    if ( count( $folders ) > 1 ) {
+        // Other code put it in several. Saving must not quietly drop one, as that could open it.
+        $names = wp_list_pluck( array_map( 'get_term', $folders ), 'name' );
+        /* translators: %s: folder names. */
+        members_document_library_folder_dropdown( -1, sprintf( __( 'Keep all: %s', 'members-document-library' ), implode( ', ', $names ) ) );
+    } else {
+        members_document_library_folder_dropdown( $folders ? (int) $folders[0] : 0 );
+    }
     echo '</p><p>' . esc_html__( 'Who can see it:', 'members-document-library' ) . ' <strong>'
         . esc_html( members_document_library_access_text( $post->ID ) ) . '</strong></p><p class="description">'
         . esc_html__( 'Roles chosen in the Content Permissions box are used instead of the folder\'s.', 'members-document-library' ) . '</p>';
 }
 
-function members_document_library_folder_dropdown( int $selected ): void {
+/** @param string $keep Label of an extra choice, with the value -1, that changes nothing. */
+function members_document_library_folder_dropdown( int $selected, string $keep = '' ): void {
     wp_dropdown_categories( array(
         'taxonomy'         => 'mdl_folder',
         'name'             => 'mdl_folder',
@@ -73,8 +87,8 @@ function members_document_library_folder_dropdown( int $selected ): void {
         'hide_empty'       => false,
         'orderby'          => 'name',
         'selected'         => $selected,
-        'show_option_none' => __( 'No folder', 'members-document-library' ),
-        'option_none_value' => 0,
+        'show_option_all'  => __( 'No folder', 'members-document-library' ),
+        'show_option_none' => $keep,
     ) );
 }
 
@@ -120,7 +134,7 @@ function members_document_library_save_document( $document_id ): void {
         return;
     }
 
-    if ( isset( $_POST['mdl_folder'] ) ) {
+    if ( isset( $_POST['mdl_folder'] ) && '-1' !== $_POST['mdl_folder'] ) {
         $folder_id = absint( $_POST['mdl_folder'] );
         wp_set_object_terms( $document_id, $folder_id ? array( $folder_id ) : array(), 'mdl_folder' );
     }
@@ -295,17 +309,18 @@ function members_document_library_admin_scripts(): void {
     wp_add_inline_script( 'members-document-library-upload', 'const membersDocumentLibrary = ' . wp_json_encode( array(
         'url'     => admin_url( 'admin-ajax.php' ),
         'nonce'   => wp_create_nonce( 'members_document_library_upload' ),
-        'maxSize' => wp_max_upload_size(),
+        'maxSize' => members_document_library_max_size(),
         'text'    => array(
             'waiting'  => __( 'Waiting', 'members-document-library' ),
             'sending'  => __( 'Uploading…', 'members-document-library' ),
             'added'    => __( 'Added', 'members-document-library' ),
             'retry'    => __( 'Try again', 'members-document-library' ),
             'failed'   => __( 'The upload failed. Check your connection and that you are still logged in.', 'members-document-library' ),
+            'serverLimit' => __( 'The web server refused the file because it is too large. Its own limit is lower than WordPress\'s.', 'members-document-library' ),
             'tooLarge' => sprintf(
                 /* translators: %s: the largest allowed file size, such as 8 MB. */
                 __( 'The file is too large. This site accepts files up to %s.', 'members-document-library' ),
-                size_format( wp_max_upload_size() )
+                size_format( members_document_library_max_size() )
             ),
         ),
     ) ) . ';', 'before' );
@@ -339,7 +354,7 @@ function members_document_library_create_from_upload( array $file, int $folder_i
         return new WP_Error( 'members_document_library_folder', __( 'That folder no longer exists.', 'members-document-library' ) );
     }
 
-    $name  = pathinfo( sanitize_text_field( $file['name'] ?? '' ), PATHINFO_FILENAME );
+    $name  = pathinfo( members_document_library_clean_name( (string) ( $file['name'] ?? '' ) ), PATHINFO_FILENAME );
     $title = trim( preg_replace( '/[\s_-]+/', ' ', $name ) );
 
     // Publish last, so that the document is never public before it is in its folder.
@@ -379,10 +394,13 @@ function members_document_library_exposure( bool $fresh = false ): string {
     return $last['result'];
 }
 
-/** How to block direct access, as HTML. */
-function members_document_library_exposure_help(): string {
-    $url  = members_document_library_public_url( members_document_library_dir() );
-    $rule = "location ^~ " . trailingslashit( (string) wp_parse_url( (string) $url, PHP_URL_PATH ) ) . " {\n    return 404;\n}";
+/** How to block direct access to a folder with this address, as HTML. Nothing if it has none. */
+function members_document_library_exposure_help( ?string $url ): string {
+    $path = trim( (string) wp_parse_url( (string) $url, PHP_URL_PATH ), '/' );
+    if ( '' === $path ) {
+        return '';
+    }
+    $rule = "location ^~ /$path/ {\n    return 404;\n}";
     return '<p>' . esc_html__( 'Use one of these fixes:', 'members-document-library' ) . '</p><ol><li>'
         . esc_html__( 'Keep the files outside the public web folder. Move the existing files there, and add this line to wp-config.php with your own path:', 'members-document-library' )
         . '<pre>define( \'MEMBERS_DOCUMENT_LIBRARY_DIR\', \'/var/www/private-documents\' );</pre></li><li>'
@@ -406,8 +424,8 @@ function members_document_library_notices(): void {
     $screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
     if ( $screen && 'mdl_document' === $screen->post_type && 'exposed' === members_document_library_exposure() ) {
         echo '<div class="notice notice-error"><p><strong>' . esc_html( members_document_library_site_health_result( 'exposed' )['label'] )
-            . '</strong></p>' . wp_kses_post( members_document_library_exposure_help() ) . '<p>'
-            . esc_html__( 'Then open Tools > Site Health to check again.', 'members-document-library' ) . '</p></div>';
+            . '</strong></p>' . wp_kses_post( members_document_library_exposure_help( members_document_library_public_url( members_document_library_dir() ) ) ) . '<p>'
+            . esc_html__( 'An administrator can then check again under Tools > Site Health. Otherwise this is checked every 12 hours.', 'members-document-library' ) . '</p></div>';
     }
 }
 
@@ -447,7 +465,7 @@ function members_document_library_site_health_result( string $exposure ): array 
         'label'       => $label,
         'status'      => $status,
         'badge'       => array( 'label' => __( 'Security', 'members-document-library' ), 'color' => 'blue' ),
-        'description' => $description . ( 'protected' === $exposure ? '' : members_document_library_exposure_help() ),
+        'description' => $description . ( 'protected' === $exposure ? '' : members_document_library_exposure_help( members_document_library_public_url( members_document_library_dir() ) ) ),
         'actions'     => '',
         'test'        => 'members_document_library',
     );

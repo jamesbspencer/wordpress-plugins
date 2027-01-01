@@ -59,7 +59,10 @@ function members_document_library_query( array $args ): WP_Query {
     ) );
 }
 
-/** Find each word in the title, description or file name. WordPress's search skips file names. */
+/**
+ * Find each word in the title, description or file name. WordPress's search skips file names.
+ * Descriptions behind a password are skipped, as they could be guessed word by word.
+ */
 add_filter( 'posts_where', 'members_document_library_search_where', 10, 2 );
 function members_document_library_search_where( $where, $query ) {
     global $wpdb;
@@ -67,7 +70,7 @@ function members_document_library_search_where( $where, $query ) {
     foreach ( array_slice( $words ? $words : array(), 0, 10 ) as $word ) {
         $like   = '%' . $wpdb->esc_like( $word ) . '%';
         $where .= $wpdb->prepare(
-            " AND ( {$wpdb->posts}.post_title LIKE %s OR {$wpdb->posts}.post_content LIKE %s OR EXISTS (
+            " AND ( {$wpdb->posts}.post_title LIKE %s OR ( {$wpdb->posts}.post_password = '' AND {$wpdb->posts}.post_content LIKE %s ) OR EXISTS (
                 SELECT 1 FROM {$wpdb->postmeta} AS mdl_name
                 WHERE mdl_name.post_id = {$wpdb->posts}.ID AND mdl_name.meta_key = '_mdl_name' AND mdl_name.meta_value LIKE %s
             ) )",
@@ -95,15 +98,13 @@ function members_document_library_contents( array $ids, int $root ): array {
     $direct  = array();
 
     foreach ( $ids as $id ) {
-        $terms = get_the_terms( $id, 'mdl_tag' );
-        foreach ( is_array( $terms ) ? $terms : array() as $tag ) {
+        foreach ( members_document_library_terms( $id, 'mdl_tag' ) as $tag ) {
             $tags[ $tag->term_id ] = ( $tags[ $tag->term_id ] ?? 0 ) + 1;
         }
 
-        $terms  = get_the_terms( $id, 'mdl_folder' );
         $inside = array();
         $filed  = false;
-        foreach ( is_array( $terms ) ? $terms : array() as $folder ) {
+        foreach ( members_document_library_terms( $id, 'mdl_folder' ) as $folder ) {
             $path = array_merge( array( $folder->term_id ), get_ancestors( $folder->term_id, 'mdl_folder', 'taxonomy' ) );
             if ( $root ) {
                 $end = array_search( $root, $path, true );
@@ -146,7 +147,10 @@ function members_document_library_options( array $atts ): array {
     $folder = is_scalar( $atts['folder'] ?? '' ) ? trim( (string) ( $atts['folder'] ?? '' ) ) : '';
     $root   = 0;
     if ( '' !== $folder && '0' !== $folder ) {
-        $term = ctype_digit( $folder ) ? get_term( (int) $folder, 'mdl_folder' ) : get_term_by( 'slug', $folder, 'mdl_folder' );
+        // A number is an ID first. Otherwise it can be a slug, such as a year.
+        $term = ctype_digit( $folder ) ? get_term( (int) $folder, 'mdl_folder' ) : null;
+        $term = $term instanceof WP_Term ? $term
+            : ( get_terms( array( 'taxonomy' => 'mdl_folder', 'slug' => $folder, 'hide_empty' => false, 'mdl_internal' => true ) )[0] ?? null );
         // A folder that does not exist shows nothing. Showing every document instead could surprise.
         $root = $term instanceof WP_Term ? $term->term_id : -1;
     }
@@ -209,23 +213,26 @@ function members_document_library_results( array $options, array $request ): arr
     );
 
     // Folders are for browsing. Once someone searches or opens a folder, a plain list is clearer.
-    if ( 'folders' === $options['layout'] && '' === $request['search'] && ! $request['folder'] && ! $request['tag'] ) {
+    if ( 'folders' === $options['layout'] && '' === $request['search'] && ! $request['folder'] && ! $request['tag'] && 1 === $request['page'] ) {
         $ids   = members_document_library_query( array( 'per_page' => -1, 'page' => 1, 'fields' => 'ids' ) + $args )->posts;
         $html  = $ids ? members_document_library_folders_html( $ids, $options ) : '';
         $total = count( $ids );
-        $pages = 1;
     } else {
         $query = members_document_library_query( $args );
+        if ( ! $query->posts && $args['page'] > 1 ) {
+            // Documents were removed, or the link was shared by someone who can see more.
+            $args['page'] = 1;
+            $query        = members_document_library_query( $args );
+        }
         $html  = $query->posts ? members_document_library_list_html( $query->posts, $options['layout'] ) : '';
         $total = (int) $query->found_posts;
         $pages = max( 1, (int) $query->max_num_pages );
-        $html .= members_document_library_paging_html( $request['page'], $pages );
+        $html .= members_document_library_paging_html( $args['page'], $pages );
     }
 
     return array(
         'html'   => $html,
         'total'  => $total,
-        'pages'  => $pages,
         'status' => $total
             /* translators: %s: number of documents. */
             ? sprintf( _n( '%s document', '%s documents', $total, 'members-document-library' ), number_format_i18n( $total ) )
@@ -235,10 +242,10 @@ function members_document_library_results( array $options, array $request ): arr
 
 /** @param WP_Post[] $documents */
 function members_document_library_list_html( array $documents, string $layout ): string {
-    update_post_thumbnail_cache( (object) array( 'posts' => $documents, 'thumbnails_cached' => false ) );
     $html = '';
 
     if ( 'grid' === $layout ) {
+        update_post_thumbnail_cache( (object) array( 'posts' => $documents, 'thumbnails_cached' => false ) );
         foreach ( $documents as $document ) {
             $image = get_the_post_thumbnail( $document, 'medium', array( 'alt' => '' ) );
             $html .= '<li class="mdl-card"><div class="mdl-card-image" aria-hidden="true">'
@@ -262,10 +269,10 @@ function members_document_library_list_html( array $documents, string $layout ):
         unset( $columns['folder'] );
     }
     foreach ( $documents as $document ) {
-        $folders = get_the_terms( $document, 'mdl_folder' );
+        $folders = members_document_library_terms( $document->ID, 'mdl_folder' );
         $cells   = array(
             'title'   => members_document_library_title_html( $document ),
-            'folder'  => esc_html( is_array( $folders ) ? implode( ', ', wp_list_pluck( $folders, 'name' ) ) : '' ),
+            'folder'  => esc_html( implode( ', ', wp_list_pluck( $folders, 'name' ) ) ),
             'type'    => esc_html( members_document_library_type_name( $document->ID ) ),
             'size'    => esc_html( size_format( (int) get_post_meta( $document->ID, '_mdl_size', true ) ) ),
             'date'    => esc_html( get_the_date( '', $document ) ),
@@ -423,7 +430,7 @@ function members_document_library_render( $atts ): string {
         return $html;
     };
     $tags = '';
-    $tag_terms = $contents['tags'] ? get_terms( array( 'taxonomy' => 'mdl_tag', 'include' => array_keys( $contents['tags'] ), 'hide_empty' => false ) ) : array();
+    $tag_terms = $contents['tags'] ? get_terms( array( 'taxonomy' => 'mdl_tag', 'include' => array_keys( $contents['tags'] ), 'hide_empty' => false, 'mdl_internal' => true ) ) : array();
     foreach ( $tag_terms as $tag ) {
         $tags .= members_document_library_option_html( $tag->term_id, $tag->name, $contents['tags'][ $tag->term_id ], $request['tag'] );
     }

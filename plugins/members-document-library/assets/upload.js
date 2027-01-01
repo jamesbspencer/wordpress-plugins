@@ -5,12 +5,9 @@
     // Editing one document: refuse a file that the server would drop.
     const single = document.getElementById( 'mdl_file' );
     single?.addEventListener( 'change', () => {
-        const tooLarge = single.files[ 0 ]?.size > maxSize;
-        single.setCustomValidity( tooLarge ? text.tooLarge : '' );
-        if ( tooLarge ) {
-            single.reportValidity();
+        if ( single.files[ 0 ]?.size > maxSize ) {
             single.value = '';
-            single.setCustomValidity( '' );
+            window.alert( text.tooLarge );
         }
     } );
 
@@ -45,7 +42,12 @@
 
         let message = text.failed;
         try {
-            const answer = await ( await fetch( url, { method: 'POST', body } ) ).json();
+            const response = await fetch( url, { method: 'POST', body } );
+            if ( response.status === 413 ) {
+                // The web server has a lower limit than PHP.
+                message = text.serverLimit;
+            }
+            const answer = await response.json();
             if ( answer.success ) {
                 const link = document.createElement( 'a' );
                 link.href = answer.data.edit;

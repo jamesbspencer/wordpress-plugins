@@ -68,12 +68,13 @@ class LibraryTest extends WP_UnitTestCase {
             $all[] = $this->make_document( array( 'title' => 'Same' ) );
         }
         foreach ( array( 'title', 'date', 'size' ) as $orderby ) {
+            $this->assertSame( array_reverse( $all ), $this->ids( array( 'orderby' => $orderby, 'order' => 'desc' ) ) );
             $found = array();
             foreach ( array( 1, 2, 3 ) as $page ) {
                 $found = array_merge( $found, $this->ids( array( 'orderby' => $orderby, 'page' => $page, 'per_page' => 2 ) ) );
             }
             $this->assertCount( 5, $found );
-            $this->assertSameSets( $all, $found, $orderby );
+            $this->assertSame( $all, $found, $orderby );
         }
     }
 
@@ -180,8 +181,9 @@ class LibraryTest extends WP_UnitTestCase {
         $id = $this->make_document( array( 'folder' => $folder, 'name' => '<script>alert(2)</script>.pdf' ) );
         $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, array( 'post_title' => '<script>alert(1)</script>' ), array( 'ID' => $id ) );
         clean_post_cache( $id );
-        $_GET = array( 'mdl_lib' => members_document_library_options( array() )['key'], 'mdl_s' => '"><script>alert(3)</script>' );
+        $_GET = array( 'mdl_lib' => members_document_library_options( array() )['key'], 'mdl_s' => '" onfocus="x' );
         $html = members_document_library_render( array() );
+        $this->assertStringContainsString( 'value="&quot; onfocus=&quot;x"', $html );
         $_GET = array();
         foreach ( array( 'table', 'grid', 'folders' ) as $layout ) {
             $html .= members_document_library_render( array( 'layout' => $layout ) );
@@ -221,5 +223,49 @@ class LibraryTest extends WP_UnitTestCase {
         the_post();
         $this->assertStringNotContainsString( 'document_file', apply_filters( 'the_content', get_the_content() ) );
         $this->assertStringNotContainsString( 'document_file', members_document_library_render( array() ) );
+    }
+
+    public function test_search_does_not_reveal_password_protected_text() {
+        $id = $this->make_document( array( 'title' => 'Locked', 'content' => 'hiddenword' ) );
+        wp_update_post( array( 'ID' => $id, 'post_password' => 'secret' ) );
+        $this->assertSame( array(), $this->ids( array( 'search' => 'hiddenword' ) ) );
+        $this->assertSame( array( $id ), $this->ids( array( 'search' => 'locked' ) ) );
+    }
+
+    public function test_folders_layout_pages_inside_its_starting_folder() {
+        $root = $this->make_folder( 'Root' );
+        foreach ( array( 'Aone', 'Btwo', 'Cthree' ) as $title ) {
+            $this->make_document( array( 'title' => $title, 'folder' => $root ) );
+        }
+        $html = $this->rest( array( 'layout' => 'folders', 'folder' => $root, 'per_page' => 2, 'mdl_page' => 2 ) )->get_data()['html'];
+        $this->assertStringContainsString( 'Cthree', $html );
+        $this->assertStringNotContainsString( 'Aone', $html );
+    }
+
+    public function test_page_past_the_end_shows_the_first() {
+        $this->make_document( array( 'title' => 'Only' ) );
+        $data = $this->rest( array( 'mdl_page' => 9 ) )->get_data();
+        $this->assertSame( 1, $data['total'] );
+        $this->assertStringContainsString( 'Only', $data['html'] );
+    }
+
+    public function test_folder_slug_can_be_a_number() {
+        $folder = self::factory()->term->create( array( 'taxonomy' => 'mdl_folder', 'name' => '20260', 'slug' => '20260' ) );
+        $this->make_document( array( 'folder' => $folder ) );
+        $this->assertSame( $folder, members_document_library_options( array( 'folder' => '20260' ) )['root'] );
+    }
+
+    public function test_block_offers_no_restricted_folder_names() {
+        $this->make_document( array( 'folder' => $this->make_folder( 'Secretfolder', array( 'author' ) ) ) );
+        $this->make_document( array( 'folder' => $this->make_folder( 'Openfolder' ) ) );
+        $handle = generate_block_asset_handle( 'members-document-library/library', 'editorScript' );
+        foreach ( array( 'editor' => false, 'administrator' => true ) as $role => $expected ) {
+            $this->log_in( $role );
+            wp_scripts()->registered[ $handle ]->extra['before'] = array();
+            members_document_library_block_folders();
+            $script = implode( '', array_filter( wp_scripts()->registered[ $handle ]->extra['before'] ) );
+            $this->assertStringContainsString( 'Openfolder', $script );
+            $this->assertSame( $expected, str_contains( $script, 'Secretfolder' ), $role );
+        }
     }
 }

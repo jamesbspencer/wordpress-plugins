@@ -137,4 +137,31 @@ class AccessTest extends WP_UnitTestCase {
         wp_remove_object_terms( $a, $folder, 'mdl_folder' );
         $this->assertSame( array( $b ), members_document_library_hidden_ids() );
     }
+
+    public function test_deleting_a_middle_folder_keeps_inheritance() {
+        $parent = $this->make_folder( 'Parent', array( 'subscriber', 'editor' ) );
+        $middle = $this->make_folder( 'Middle', array(), $parent );
+        $child  = $this->make_folder( 'Child', array(), $middle );
+        $nested = $this->make_document( array( 'folder' => $child ) );
+        $direct = $this->make_document( array( 'folder' => $middle ) );
+        wp_delete_term( $middle, 'mdl_folder' );
+        $this->assertAccess( array( 'visitor' => false, 'subscriber' => true ), $direct );
+
+        // The child folder follows its new parent, so a later change still reaches it.
+        update_term_meta( $parent, '_mdl_roles', array( 'editor' ) );
+        $this->assertAccess( array( 'visitor' => false, 'subscriber' => false, 'editor' => true ), $nested );
+    }
+
+    public function test_hidden_ids_needs_few_queries() {
+        global $wpdb;
+        $expected = array();
+        for ( $i = 0; $i < 10; $i++ ) {
+            $expected[] = $this->make_document( array( 'folder' => $this->make_folder( "Staff $i", array( 'editor' ) ) ) );
+            $this->make_document( array( 'folder' => $this->make_folder( "Open $i" ) ) );
+        }
+        wp_cache_flush();
+        $before = $wpdb->num_queries;
+        $this->assertSameSets( $expected, members_document_library_hidden_ids() );
+        $this->assertLessThanOrEqual( 12, $wpdb->num_queries - $before );
+    }
 }

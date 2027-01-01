@@ -92,4 +92,91 @@ class VisibilityTest extends WP_UnitTestCase {
         $this->assertSame( 0, apply_filters( 'old_slug_redirect_post_id', $this->hidden ) );
         $this->assertSame( $this->open, apply_filters( 'old_slug_redirect_post_id', $this->open ) );
     }
+
+    public function test_no_address_opens_a_restricted_document() {
+        foreach ( array( 'page_id', 'attachment_id', 'subpost_id', 'p' ) as $var ) {
+            foreach ( array( '', '&feed=rss2', '&embed=true' ) as $extra ) {
+                $url = "/?$var={$this->hidden}&post_type=mdl_document$extra";
+                $this->go_to( $url );
+                $this->assertSame( array(), $GLOBALS['wp_query']->posts, $url );
+            }
+            foreach ( array( true, false ) as $suppress_filters ) {
+                $query = new WP_Query( array( $var => $this->hidden, 'post_type' => 'mdl_document', 'suppress_filters' => $suppress_filters ) );
+                $this->assertSame( array(), $query->posts, $var );
+            }
+        }
+    }
+
+    public function test_unpublished_documents_are_hidden() {
+        $any    = array( 'post_type' => 'mdl_document', 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => -1 );
+        $drafts = array( $this->make_document( array( 'status' => 'draft' ) ), $this->make_document( array( 'status' => 'private' ) ) );
+        $this->log_in( 'author' );
+        $this->assertSame( array( $this->open ), get_posts( $any ) );
+        $this->log_in( 'administrator' );
+        $this->assertSameSets( array_merge( array( $this->open, $this->hidden ), $drafts ), get_posts( $any ) );
+    }
+
+    public function test_embeds_are_only_made_for_public_documents() {
+        // WordPress saves an embed made by one person and shows it to everyone.
+        $this->log_in( 'administrator' );
+        $this->assertSame( 0, apply_filters( 'oembed_request_post_id', $this->hidden ) );
+        $this->assertSame( $this->open, apply_filters( 'oembed_request_post_id', $this->open ) );
+    }
+
+    public function test_term_lists_leave_out_restricted_folders_and_tags() {
+        $open   = $this->make_folder( 'Openfolder' );
+        $secret = $this->make_folder( 'Secretfolder', array( 'editor' ) );
+        $tag    = self::factory()->term->create( array( 'taxonomy' => 'mdl_tag', 'name' => 'Secrettag' ) );
+        wp_set_object_terms( $this->open, array( $open ), 'mdl_folder' );
+        wp_set_object_terms( $this->hidden, array( $open ), 'mdl_folder' );
+        wp_set_object_terms( $this->hidden, array( $tag ), 'mdl_tag' );
+        $this->make_document( array( 'folder' => $secret ) );
+        $both  = array( 'taxonomy' => array( 'mdl_folder', 'mdl_tag' ), 'hide_empty' => false );
+        $other = self::factory()->category->create( array( 'name' => 'Ordinary' ) );
+
+        $this->log_in( 'contributor' );
+        $terms = get_terms( $both );
+        $this->assertSame( array( 'Openfolder' ), wp_list_pluck( $terms, 'name' ) );
+        $this->assertSame( 1, $terms[0]->count );
+        $this->assertSame( array( $open ), get_terms( array( 'include' => array( $open, $secret, $tag ), 'fields' => 'ids' ) + $both ) );
+        $this->assertSame( array( 'Openfolder' ), get_terms( array( 'fields' => 'names' ) + $both ) );
+        $this->assertSame( array( $open => 'Openfolder' ), get_terms( array( 'fields' => 'id=>name' ) + $both ) );
+        $this->assertSame( array( $other ), get_terms( array( 'taxonomy' => array( 'category', 'mdl_folder' ), 'include' => array( $other, $secret ), 'hide_empty' => false, 'fields' => 'ids' ) ) );
+        $cloud = render_block( array( 'blockName' => 'core/tag-cloud', 'attrs' => array( 'taxonomy' => 'mdl_folder', 'showTagCounts' => true ), 'innerBlocks' => array(), 'innerHTML' => '', 'innerContent' => array() ) );
+        $this->assertStringNotContainsString( 'Secret', $cloud );
+
+        $this->log_in( 'editor' );
+        $this->assertCount( 3, get_terms( $both ) );
+    }
+
+    public function test_image_of_a_restricted_document_does_not_name_it() {
+        $image = self::factory()->attachment->create_object( 'pic.png', $this->hidden, array( 'post_mime_type' => 'image/png', 'post_title' => 'pic', 'post_name' => 'pic' ) );
+        $this->log_in( 'author' );
+        $this->assertFalse( current_user_can( 'read_post', $this->hidden ) );
+        $this->assertTrue( current_user_can( 'read_post', $this->open ) );
+        $this->assertStringNotContainsString( 'secretslug', wp_json_encode( wp_prepare_attachment_for_js( $image ) ) );
+        $this->log_in( 'editor' );
+        $this->assertTrue( current_user_can( 'read_post', $this->hidden ) );
+        $this->assertStringContainsString( 'secretslug', wp_json_encode( wp_prepare_attachment_for_js( $image ) ) );
+    }
+
+    public function test_similar_address_still_redirects() {
+        // The hidden document's address is the start of the visible one's.
+        $visible = $this->make_document( array( 'title' => 'Findme secretslug two' ) );
+        $url     = get_permalink( $visible );
+        $this->assertSame( $url, apply_filters( 'redirect_canonical', $url, '/' ) );
+        $this->assertFalse( apply_filters( 'redirect_canonical', get_permalink( $this->hidden ), '/' ) );
+        $this->assertFalse( apply_filters( 'redirect_canonical', get_permalink( $this->hidden ) . 'feed/', '/' ) );
+    }
+
+    public function test_other_code_can_still_file_documents_in_restricted_folders() {
+        $parent = $this->make_folder( 'Parent', array( 'editor' ) );
+        $child  = $this->make_folder( 'Child', array(), $parent );
+        $moved  = $this->make_document();
+        // As a visitor, like an import started by another service.
+        delete_option( 'mdl_folder_children' );
+        wp_set_object_terms( $moved, array( $child ), 'mdl_folder' );
+        $this->assertFalse( members_document_library_user_can_view( 0, $moved ) );
+        $this->assertSame( array( $child ), get_term_children( $parent, 'mdl_folder' ) );
+    }
 }

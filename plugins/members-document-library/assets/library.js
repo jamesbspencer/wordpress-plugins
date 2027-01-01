@@ -20,8 +20,12 @@
             page.hash = '';
 
             const endpoint = new URL( form.dataset.endpoint );
-            for ( const [ name, value ] of [ ...Object.entries( JSON.parse( form.dataset.options ) ), ...params ] ) {
-                if ( name.startsWith( 'mdl_' ) || name in JSON.parse( form.dataset.options ) ) {
+            for ( const [ name, value ] of Object.entries( JSON.parse( form.dataset.options ) ) ) {
+                endpoint.searchParams.set( name, value );
+            }
+            // The form also carries the page's other parameters, which are not for the library.
+            for ( const [ name, value ] of params ) {
+                if ( name.startsWith( 'mdl_' ) ) {
                     endpoint.searchParams.set( name, value );
                 }
             }

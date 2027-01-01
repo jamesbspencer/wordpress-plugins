@@ -15,7 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-define( 'MEMBERS_DOCUMENT_LIBRARY_VERSION', '1.0.0' );
+// The header above is the only place that states the version.
+define( 'MEMBERS_DOCUMENT_LIBRARY_VERSION', get_file_data( __FILE__, array( 'version' => 'Version' ) )['version'] );
 
 require_once __DIR__ . '/includes/content-types.php';
 require_once __DIR__ . '/includes/access.php';

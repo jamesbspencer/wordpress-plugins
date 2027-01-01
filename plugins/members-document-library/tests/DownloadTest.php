@@ -103,4 +103,12 @@ class DownloadTest extends WP_UnitTestCase {
         members_document_library_handle_download();
         $this->assertFalse( is_404() );
     }
+
+    public function test_only_full_downloads_count() {
+        $document_id = $this->make_document();
+        $counts      = fn( $method, $inline ) => members_document_library_is_counted( $method, $this->respond( $document_id, $inline ) );
+        $this->assertTrue( $counts( 'GET', false ) );
+        $this->assertFalse( $counts( 'GET', true ) );
+        $this->assertFalse( $counts( 'HEAD', false ) );
+    }
 }

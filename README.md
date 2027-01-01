@@ -43,14 +43,14 @@ Administrators add documents. Everyone else can browse, search, preview and down
    | Option | Values | Default |
    |---|---|---|
    | `layout` | `table`, `grid` or `folders` | `table` |
-   | `folder` | ID or slug of the folder to start from | all folders |
-   | `per_page` | 1 to 100 | 20 |
+   | `folder` | ID or slug of the folder to start from. A number is read as an ID if a folder has it | all folders |
+   | `per_page` | 1 to 100. In `folders`, this is how many each folder shows | 20 |
 
 ### Who can see a document
 
 - Roles chosen for the document in the Members "Content Permissions" box are used first. Without any, the roles of its folder are used, then those of the folder above, and so on. With no roles at all, the document is public.
 - People without access do not see the document in the library, search, feeds or sitemaps, and its links show a "page not found" error.
-- Administrators see every document, and so does any role with the `restrict_content` capability. To let another role manage documents, give it the `manage_document_library` capability in Members.
+- Administrators see every document, and so does any role with the `restrict_content` capability. To let another role manage documents, give it the `manage_document_library` capability in Members. To choose roles for single documents, it also needs `restrict_content`.
 - The saved roles still apply if Members is turned off.
 - If a document has roles of its own, people with those roles also see the name of the folder it is in, and of the folders above it.
 - A document's featured image is an ordinary, public Media Library file. Do not use one that shows anything private.
@@ -75,7 +75,7 @@ By default, files are kept under random names in `wp-content/uploads/members-doc
   }
   ```
 
-The plugin tests this and shows a warning on the Documents screens if files can be opened directly. Tools > Site Health checks again.
+The plugin tests this and shows a warning on the Documents screens if files can be opened directly. An administrator can check again under Tools > Site Health. Otherwise it is checked every 12 hours.
 
 Deleting a document permanently deletes its file. Removing the plugin keeps all documents and files.
 

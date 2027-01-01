@@ -165,4 +165,38 @@ class AdminTest extends WP_UnitTestCase {
         $this->assertSame( 'Editor (from Staff)', members_document_library_access_text( $this->make_document( array( 'folder' => $folder ) ) ) );
         $this->assertSame( 'Subscriber', members_document_library_access_text( $this->make_document( array( 'folder' => $folder, 'roles' => array( 'subscriber' ) ) ) ) );
     }
+
+    public function test_editing_keeps_a_document_in_all_its_folders() {
+        $folders     = array( $this->make_folder( 'AAA open' ), $this->make_folder( 'Staff', array( 'editor' ) ) );
+        $document_id = $this->make_document( array( 'folder' => $folders ) );
+        $this->log_in( 'administrator' );
+        ob_start();
+        members_document_library_folder_box( get_post( $document_id ) );
+        $box = ob_get_clean();
+        $this->assertMatchesRegularExpression( '/<option[^>]*value=[\'"]-1[\'"][^>]*selected/', $box );
+        $this->assertStringContainsString( 'AAA open, Staff', $box );
+
+        $_POST = array( 'members_document_library_document_nonce' => wp_create_nonce( 'members_document_library_document_' . $document_id ), 'mdl_folder' => '-1' );
+        wp_update_post( array( 'ID' => $document_id, 'post_title' => 'Changed' ) );
+        $this->assertSameSets( $folders, wp_get_object_terms( $document_id, 'mdl_folder', array( 'fields' => 'ids' ) ) );
+    }
+
+    public function test_help_never_blocks_the_whole_site() {
+        // This is what a private folder that PHP may not write to looks like.
+        $this->assertSame( '', members_document_library_exposure_help( null ) );
+        $this->assertStringContainsString( 'location ^~ /x/ {', members_document_library_exposure_help( 'http://example.org/x' ) );
+    }
+
+    public function test_title_from_file_name_has_no_html() {
+        $this->log_in( 'administrator' );
+        $document_id = members_document_library_create_from_upload( $this->upload( '100%ab <img src=x onerror=alert(1)>.pdf' ), 0 );
+        $this->assertSame( '100%ab', get_post( $document_id )->post_title );
+    }
+
+    public function test_version_matches_header() {
+        $file = dirname( __DIR__ ) . '/members-document-library.php';
+        $this->assertSame( get_file_data( $file, array( 'v' => 'Version' ) )['v'], MEMBERS_DOCUMENT_LIBRARY_VERSION );
+        $this->assertSame( MEMBERS_DOCUMENT_LIBRARY_VERSION, ( require dirname( __DIR__ ) . '/blocks/library/editor.asset.php' )['version'] );
+        $this->assertStringNotContainsString( "'1.0.0'", file_get_contents( $file ) . file_get_contents( dirname( __DIR__ ) . '/blocks/library/editor.asset.php' ) );
+    }
 }

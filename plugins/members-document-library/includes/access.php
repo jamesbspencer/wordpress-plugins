@@ -45,6 +45,18 @@ function members_document_library_clean_roles( $roles ): array {
     } ) );
 }
 
+/**
+ * A document's folders or tags. Unlike get_the_terms(), this does not load the whole document,
+ * which matters when checking all of them.
+ *
+ * @return WP_Term[]
+ */
+function members_document_library_terms( int $document_id, string $taxonomy ): array {
+    $terms = get_object_term_cache( $document_id, $taxonomy );
+    $terms = false === $terms ? wp_get_object_terms( $document_id, $taxonomy ) : $terms;
+    return is_array( $terms ) ? $terms : array();
+}
+
 /** Whether a person may see every document. */
 function members_document_library_sees_everything( int $user_id ): bool {
     return $user_id && ( user_can( $user_id, 'manage_document_library' ) || user_can( $user_id, 'restrict_content' ) );
@@ -61,11 +73,8 @@ function members_document_library_user_can_view( int $user_id, int $document_id 
         $rules = array( $own_roles );
     } else {
         // A document belongs in one folder. If other code put it in several, all of them must allow it.
-        $folders = get_the_terms( $document_id, 'mdl_folder' );
-        $rules   = array_filter( array_map(
-            'members_document_library_folder_roles',
-            is_array( $folders ) ? wp_list_pluck( $folders, 'term_id' ) : array()
-        ) );
+        $folders = members_document_library_terms( $document_id, 'mdl_folder' );
+        $rules   = array_filter( array_map( 'members_document_library_folder_roles', wp_list_pluck( $folders, 'term_id' ) ) );
     }
 
     $user       = $user_id ? get_userdata( $user_id ) : false;
@@ -79,7 +88,7 @@ function members_document_library_user_can_view( int $user_id, int $document_id 
 }
 
 /**
- * Published documents that the current person may not see.
+ * Documents that the current person may not see. Unpublished ones are only for people who see all.
  *
  * @return int[]
  */
@@ -102,16 +111,24 @@ function members_document_library_hidden_ids(): array {
     if ( ! isset( $hidden[ $key ] ) ) {
         // Read the IDs directly, because a normal query would call this function again.
         global $wpdb;
-        $ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
-            "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s AND post_status = 'publish'",
+        $statuses = $wpdb->get_results( $wpdb->prepare(
+            "SELECT ID, post_status FROM {$wpdb->posts} WHERE post_type = %s",
             'mdl_document'
-        ) ) );
-        update_meta_cache( 'post', $ids );
-        update_object_term_cache( $ids, 'mdl_document' );
+        ) );
+        $statuses = array_column( $statuses, 'post_status', 'ID' );
 
-        $hidden[ $key ] = array_values( array_filter( $ids, static function ( $id ) use ( $user_id ) {
-            return ! members_document_library_user_can_view( $user_id, $id );
-        } ) );
+        // Load what the checks below need in a few queries, not a few for each document.
+        $published = array_keys( $statuses, 'publish', true );
+        update_meta_cache( 'post', $published );
+        update_object_term_cache( $published, 'mdl_document' );
+        get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'mdl_internal' => true ) );
+
+        $hidden[ $key ] = array();
+        foreach ( $statuses as $id => $status ) {
+            if ( 'publish' !== $status || ! members_document_library_user_can_view( $user_id, $id ) ) {
+                $hidden[ $key ][] = $id;
+            }
+        }
     }
     return $hidden[ $key ];
 }
@@ -134,12 +151,20 @@ function members_document_library_keep_folder_roles( $folder_id, $taxonomy ): vo
     if ( 'mdl_folder' !== $taxonomy ) {
         return;
     }
-    $roles = members_document_library_folder_roles( (int) $folder_id );
-    if ( ! $roles ) {
+    $rule = members_document_library_folder_rule( (int) $folder_id );
+    if ( ! $rule ) {
         return;
     }
+    $roles = $rule['roles'];
 
-    $children = get_terms( array( 'taxonomy' => 'mdl_folder', 'parent' => $folder_id, 'hide_empty' => false, 'fields' => 'ids' ) );
+    // Child folders move up to the parent, so they need a copy only of the folder's own roles.
+    $children = (int) $folder_id !== $rule['folder'] ? array() : get_terms( array(
+        'taxonomy'     => 'mdl_folder',
+        'parent'       => $folder_id,
+        'hide_empty'   => false,
+        'fields'       => 'ids',
+        'mdl_internal' => true,
+    ) );
     foreach ( $children as $child_id ) {
         if ( ! members_document_library_clean_roles( get_term_meta( $child_id, '_mdl_roles', true ) ) ) {
             update_term_meta( $child_id, '_mdl_roles', $roles );

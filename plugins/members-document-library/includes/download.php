@@ -66,6 +66,11 @@ function members_document_library_file_response( int $document_id, bool $inline 
     );
 }
 
+/** Previews and requests for only the headers do not count as downloads. */
+function members_document_library_is_counted( string $method, array $response ): bool {
+    return 'GET' === $method && str_starts_with( $response['headers']['Content-Disposition'], 'attachment' );
+}
+
 /** Add one in the database, so that downloads at the same moment are all counted. */
 function members_document_library_count_download( int $document_id ): void {
     global $wpdb;
@@ -103,8 +108,8 @@ function members_document_library_handle_download(): void {
         return;
     }
 
-    $method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( $_SERVER['REQUEST_METHOD'] ) : 'get';
-    if ( 'get' === $method && str_starts_with( $response['headers']['Content-Disposition'], 'attachment' ) ) {
+    $method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_key( $_SERVER['REQUEST_METHOD'] ) ) : 'GET';
+    if ( members_document_library_is_counted( $method, $response ) ) {
         members_document_library_count_download( $document_id );
     }
 
@@ -123,7 +128,7 @@ function members_document_library_handle_download(): void {
     foreach ( $response['headers'] as $name => $value ) {
         header( "$name: $value" );
     }
-    if ( 'head' !== $method ) {
+    if ( 'HEAD' !== $method ) {
         readfile( $response['path'] );
     }
     exit;

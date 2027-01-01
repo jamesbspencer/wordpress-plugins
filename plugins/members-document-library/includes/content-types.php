@@ -75,6 +75,8 @@ function members_document_library_register(): void {
             'back_to_items' => __( 'Back to Folders', 'members-document-library' ),
         ),
         'hierarchical' => true,
+        // A document is in one folder, so includes/admin.php adds a dropdown instead of checkboxes.
+        'meta_box_cb'  => false,
     ) + $taxonomy );
 
     register_taxonomy( 'mdl_tag', 'mdl_document', array(

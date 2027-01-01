@@ -13,18 +13,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The roles that apply to a folder: its own, or those of the nearest folder above it that has any.
+ * The rule that applies to a folder: its own roles, or those of the nearest folder above it that
+ * has any.
  *
- * @return string[] Empty if the folder is public.
+ * @return array{folder: int, roles: string[]}|null Null if the folder is public.
  */
-function members_document_library_folder_roles( int $folder_id ): array {
+function members_document_library_folder_rule( int $folder_id ): ?array {
     foreach ( array_merge( array( $folder_id ), get_ancestors( $folder_id, 'mdl_folder', 'taxonomy' ) ) as $id ) {
         $roles = members_document_library_clean_roles( get_term_meta( $id, '_mdl_roles', true ) );
         if ( $roles ) {
-            return $roles;
+            return array( 'folder' => $id, 'roles' => $roles );
         }
     }
-    return array();
+    return null;
+}
+
+/** The roles that apply to a folder, or none if it is public. */
+function members_document_library_folder_roles( int $folder_id ): array {
+    return members_document_library_folder_rule( $folder_id )['roles'] ?? array();
 }
 
 /** The roles chosen for a document in Members' Content Permissions box. */

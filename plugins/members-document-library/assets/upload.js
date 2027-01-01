@@ -5,7 +5,7 @@
     // Editing one document: refuse a file that the server would drop.
     const single = document.getElementById( 'mdl_file' );
     single?.addEventListener( 'change', () => {
-        if ( single.files[ 0 ]?.size > maxSize ) {
+        if ( maxSize && single.files[ 0 ]?.size > maxSize ) {
             single.value = '';
             window.alert( text.tooLarge );
         }
@@ -29,7 +29,7 @@
     };
 
     const send = async ( item ) => {
-        if ( item.file.size > maxSize ) {
+        if ( maxSize && item.file.size > maxSize ) {
             show( item, text.tooLarge );
             return;
         }

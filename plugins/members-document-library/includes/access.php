@@ -121,7 +121,7 @@ function members_document_library_hidden_ids(): array {
         $published = array_keys( $statuses, 'publish', true );
         update_meta_cache( 'post', $published );
         update_object_term_cache( $published, 'mdl_document' );
-        get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'mdl_internal' => true ) );
+        get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'suppress_filter' => true ) );
 
         $hidden[ $key ] = array();
         foreach ( $statuses as $id => $status ) {
@@ -163,7 +163,7 @@ function members_document_library_keep_folder_roles( $folder_id, $taxonomy ): vo
         'parent'       => $folder_id,
         'hide_empty'   => false,
         'fields'       => 'ids',
-        'mdl_internal' => true,
+        'suppress_filter' => true,
     ) );
     foreach ( $children as $child_id ) {
         if ( ! members_document_library_clean_roles( get_term_meta( $child_id, '_mdl_roles', true ) ) ) {

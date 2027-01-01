@@ -48,7 +48,7 @@ function members_document_library_query( array $args ): WP_Query {
         'paged'               => max( 1, (int) $args['page'] ),
         'orderby'             => array( $orderby => $order, 'ID' => $order ),
         'meta_query'          => array(
-            'file' => array( 'key' => '_mdl_file', 'compare' => 'EXISTS' ),
+            // Saved with every file, so this also leaves out documents without one.
             'size' => array( 'key' => '_mdl_size', 'compare' => 'EXISTS', 'type' => 'UNSIGNED' ),
         ),
         'tax_query'           => $tax_query,
@@ -150,7 +150,7 @@ function members_document_library_options( array $atts ): array {
         // A number is an ID first. Otherwise it can be a slug, such as a year.
         $term = ctype_digit( $folder ) ? get_term( (int) $folder, 'mdl_folder' ) : null;
         $term = $term instanceof WP_Term ? $term
-            : ( get_terms( array( 'taxonomy' => 'mdl_folder', 'slug' => $folder, 'hide_empty' => false, 'mdl_internal' => true ) )[0] ?? null );
+            : get_term_by( 'slug', $folder, 'mdl_folder' );
         // A folder that does not exist shows nothing. Showing every document instead could surprise.
         $root = $term instanceof WP_Term ? $term->term_id : -1;
     }
@@ -430,7 +430,7 @@ function members_document_library_render( $atts ): string {
         return $html;
     };
     $tags = '';
-    $tag_terms = $contents['tags'] ? get_terms( array( 'taxonomy' => 'mdl_tag', 'include' => array_keys( $contents['tags'] ), 'hide_empty' => false, 'mdl_internal' => true ) ) : array();
+    $tag_terms = $contents['tags'] ? get_terms( array( 'taxonomy' => 'mdl_tag', 'include' => array_keys( $contents['tags'] ), 'hide_empty' => false, 'suppress_filter' => true ) ) : array();
     foreach ( $tag_terms as $tag ) {
         $tags .= members_document_library_option_html( $tag->term_id, $tag->name, $contents['tags'][ $tag->term_id ], $request['tag'] );
     }
@@ -497,12 +497,8 @@ function members_document_library_render_block( $attributes ): string {
 /** Give the block a list of folders, without naming any that the author may not see. */
 add_action( 'enqueue_block_editor_assets', 'members_document_library_block_folders' );
 function members_document_library_block_folders(): void {
-    $ids      = members_document_library_query( array( 'per_page' => -1, 'fields' => 'ids' ) )->posts;
-    $contents = members_document_library_contents( $ids, 0 );
-    // People who manage documents can also choose folders that are still empty.
-    $folder_ids = current_user_can( 'manage_document_library' )
-        ? get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'fields' => 'ids' ) )
-        : array_keys( $contents['folders'] );
+    // members_document_library_filter_terms() leaves out the others.
+    $folder_ids = get_terms( array( 'taxonomy' => 'mdl_folder', 'hide_empty' => false, 'fields' => 'ids' ) );
 
     $list = static function ( int $parent, string $indent ) use ( &$list, $folder_ids ) {
         $found = array();

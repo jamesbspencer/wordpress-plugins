@@ -179,4 +179,40 @@ class VisibilityTest extends WP_UnitTestCase {
         $this->assertFalse( members_document_library_user_can_view( 0, $moved ) );
         $this->assertSame( array( $child ), get_term_children( $parent, 'mdl_folder' ) );
     }
+
+    public function test_existing_restricted_folder_is_not_created_again() {
+        // A second folder with the same name would have no roles, so its documents would be public.
+        $secret = $this->make_folder( 'Secretfolder', array( 'editor' ) );
+        $result = wp_insert_term( 'Secretfolder', 'mdl_folder' );
+        $this->assertWPError( $result );
+        $this->assertSame( 'term_exists', $result->get_error_code() );
+        $this->assertSame( $secret, (int) $result->get_error_data() );
+    }
+
+    public function test_lists_keep_visible_terms_named_like_hidden_ones() {
+        $this->make_document( array( 'folder' => $this->make_folder( 'Finance', array( 'editor' ) ) ) );
+        $tag = self::factory()->term->create( array( 'taxonomy' => 'mdl_tag', 'name' => 'Finance' ) );
+        wp_set_object_terms( $this->open, array( $tag ), 'mdl_tag' );
+        foreach ( array( 'names' => 'Finance', 'slugs' => get_term( $tag )->slug, 'ids' => $tag ) as $fields => $expected ) {
+            $args = array( 'taxonomy' => array( 'mdl_folder', 'mdl_tag' ), 'hide_empty' => false, 'fields' => $fields );
+            $this->assertSame( array( $expected ), get_terms( $args ), $fields );
+        }
+    }
+
+    public function test_image_page_does_not_link_to_a_restricted_document() {
+        $image = self::factory()->attachment->create_object( 'pic.png', $this->hidden, array( 'post_mime_type' => 'image/png', 'post_title' => 'pic' ) );
+        foreach ( array( '' => false, 'editor' => true ) as $role => $expected ) {
+            $role ? $this->log_in( $role ) : wp_set_current_user( 0 );
+            $GLOBALS['post'] = get_post( $image );
+            $this->go_to( "/?attachment_id=$image" );
+            $GLOBALS['post'] = get_post( $image );
+            $links = get_previous_post_link() . get_adjacent_post_rel_link();
+            $this->assertSame( $expected, str_contains( $links, 'secretslug' ) );
+        }
+    }
+
+    public function test_folder_links_do_not_reveal_slugs() {
+        $secret = $this->make_folder( 'Secretfolder', array( 'editor' ) );
+        $this->assertSame( home_url( '/' ), get_term_link( $secret, 'mdl_folder' ) );
+    }
 }

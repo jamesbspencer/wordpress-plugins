@@ -1,7 +1,8 @@
 <?php
 /**
  * Keeps documents the current person may not see out of WordPress's own output: lists, search,
- * feeds, sitemaps, document pages, previous/next links, embeds and redirects.
+ * feeds, sitemaps, document pages, previous/next links, embeds, redirects, images uploaded to a
+ * document, and lists of folders and tags.
  *
  * @package Members_Document_Library
  */
@@ -93,6 +94,16 @@ function members_document_library_filter_read( $caps, $cap, $user_id, $args ) {
     return $caps;
 }
 
+/** On the page of an image, these link to the document it was uploaded to. */
+add_filter( 'previous_post_link', 'members_document_library_filter_parent_link' );
+add_filter( 'next_post_link', 'members_document_library_filter_parent_link' );
+add_filter( 'previous_post_rel_link', 'members_document_library_filter_parent_link' );
+add_filter( 'next_post_rel_link', 'members_document_library_filter_parent_link' );
+function members_document_library_filter_parent_link( $link ) {
+    $post = get_post();
+    return $post && 'attachment' === $post->post_type && in_array( $post->post_parent, members_document_library_hidden_ids(), true ) ? '' : $link;
+}
+
 /** The address of an image uploaded to a document starts with the document's own. */
 add_filter( 'attachment_link', 'members_document_library_filter_attachment_link', 10, 2 );
 function members_document_library_filter_attachment_link( $link, $attachment_id ) {
@@ -105,9 +116,9 @@ function members_document_library_filter_attachment_link( $link, $attachment_id 
  * Leave folders and tags out of term lists, such as the Tag Cloud block, when the current person
  * may see nothing in them, and correct the counts of the others.
  *
- * WordPress does not use this filter to check that a folder exists, so an import run by someone
- * without access can still put a document in its restricted folder. The lists below that this
- * leaves alone are the terms of given posts, and the folder tree, which is saved for everyone.
+ * WordPress also uses lists to work: to find the terms of a post, to check whether a name is taken,
+ * and to save the folder tree for everyone. Those are left alone. Otherwise an import run by
+ * someone without access could make a second, public folder with a restricted folder's name.
  */
 add_filter( 'get_terms', 'members_document_library_filter_terms', 10, 3 );
 function members_document_library_filter_terms( $terms, $taxonomies, $args ) {
@@ -115,42 +126,41 @@ function members_document_library_filter_terms( $terms, $taxonomies, $args ) {
     $fields = $args['fields'] ?? 'all';
     if ( ! is_array( $terms )
         || ( $taxonomies && ! array_intersect( $ours, (array) $taxonomies ) )
-        || ! empty( $args['mdl_internal'] )
         || ! empty( $args['object_ids'] )
-        || 'id=>parent' === $fields
+        || ! empty( $args['name'] )
+        || 'all' === ( $args['get'] ?? '' )
         || members_document_library_acts_for_site()
         || members_document_library_sees_everything( get_current_user_id() ) ) {
         return $terms;
     }
 
-    $visible = members_document_library_visible_contents();
-    $hidden  = array_filter(
-        get_terms( array( 'taxonomy' => $ours, 'hide_empty' => false, 'mdl_internal' => true ) ),
-        static fn( $term ) => ! isset( $visible['folders'][ $term->term_id ] ) && ! isset( $visible['tags'][ $term->term_id ] )
-    );
-
-    if ( in_array( $fields, array( 'id=>name', 'id=>slug' ), true ) ) {
-        return array_diff_key( $terms, array_flip( wp_list_pluck( $hidden, 'term_id' ) ) );
-    }
-    $columns = array( 'ids' => 'term_id', 'tt_ids' => 'term_taxonomy_id', 'names' => 'name', 'slugs' => 'slug' );
+    // A list of names does not say which folder each one belongs to, so make these from whole terms.
+    $columns = array( 'ids' => 'term_id', 'tt_ids' => 'term_taxonomy_id', 'names' => 'name', 'slugs' => 'slug', 'id=>name' => 'name', 'id=>slug' => 'slug' );
     if ( isset( $columns[ $fields ] ) ) {
-        return array_values( array_diff( $terms, wp_list_pluck( $hidden, $columns[ $fields ] ) ) );
+        $terms = get_terms( array( 'fields' => 'all' ) + $args );
+        return wp_list_pluck( $terms, $columns[ $fields ], str_starts_with( $fields, 'id=>' ) ? 'term_id' : null );
     }
 
-    $hidden_ids = wp_list_pluck( $hidden, 'term_id' );
+    $visible = members_document_library_visible_contents();
     foreach ( $terms as $index => $term ) {
         if ( ! $term instanceof WP_Term || ! in_array( $term->taxonomy, $ours, true ) ) {
             continue;
         }
-        if ( in_array( $term->term_id, $hidden_ids, true ) ) {
+        $is_tag = 'mdl_tag' === $term->taxonomy;
+        $count  = $visible[ $is_tag ? 'tags' : 'folders' ][ $term->term_id ] ?? 0;
+        if ( ! $count ) {
             unset( $terms[ $index ] );
-        } elseif ( 'mdl_tag' === $term->taxonomy ) {
-            $term->count = $visible['tags'][ $term->term_id ];
         } else {
-            $term->count = empty( $args['pad_counts'] ) ? count( $visible['direct'][ $term->term_id ] ?? array() ) : $visible['folders'][ $term->term_id ];
+            $term->count = $is_tag || ! empty( $args['pad_counts'] ) ? $count : count( $visible['direct'][ $term->term_id ] ?? array() );
         }
     }
     return array_values( $terms );
+}
+
+/** Folders and tags have no pages, and a link to one would contain its name. */
+add_filter( 'term_link', 'members_document_library_filter_term_link', 10, 3 );
+function members_document_library_filter_term_link( $link, $term, $taxonomy ) {
+    return in_array( $taxonomy, array( 'mdl_folder', 'mdl_tag' ), true ) ? home_url( '/' ) : $link;
 }
 
 /** The folders and tags of every document the current person may see. */
@@ -176,7 +186,7 @@ function members_document_library_filter_redirect( $url ) {
     $hidden = members_document_library_hidden_ids();
     _prime_post_caches( $hidden, false, false );
     foreach ( $hidden as $document_id ) {
-        // The address must end there or go on with "/", "?" or "#". Another document's may only look alike.
+        // The address must end there or go on with "/", "?", "&" or "#". Another document's may only look alike.
         $link = untrailingslashit( get_permalink( $document_id ) );
         if ( str_starts_with( $url, $link ) && in_array( substr( $url, strlen( $link ), 1 ), array( '', '/', '?', '#', '&' ), true ) ) {
             return false;

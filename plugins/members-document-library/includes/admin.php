@@ -51,14 +51,9 @@ function members_document_library_file_box( $post ): void {
 }
 
 function members_document_library_limit_text(): string {
-    /* translators: %s: the largest allowed file size, such as 8 MB. */
-    return sprintf( __( 'Largest file: %s.', 'members-document-library' ), size_format( members_document_library_max_size() ) );
-}
-
-/** The largest file that fits. A whole request has its own limit, which must leave room for the other fields. */
-function members_document_library_max_size(): int {
-    $request = wp_convert_hr_to_bytes( ini_get( 'post_max_size' ) );
-    return $request ? min( wp_max_upload_size(), max( 1, $request - 100 * KB_IN_BYTES ) ) : wp_max_upload_size();
+    $limit = members_document_library_max_size();
+    /* translators: %s: the largest allowed file size, such as 8.0 MB. */
+    return $limit ? sprintf( __( 'Largest file: %s.', 'members-document-library' ), size_format( $limit, 1 ) ) : '';
 }
 
 function members_document_library_folder_box( $post ): void {
@@ -79,6 +74,7 @@ function members_document_library_folder_box( $post ): void {
 
 /** @param string $keep Label of an extra choice, with the value -1, that changes nothing. */
 function members_document_library_folder_dropdown( int $selected, string $keep = '' ): void {
+    $none = __( 'No folder', 'members-document-library' );
     wp_dropdown_categories( array(
         'taxonomy'         => 'mdl_folder',
         'name'             => 'mdl_folder',
@@ -87,9 +83,10 @@ function members_document_library_folder_dropdown( int $selected, string $keep =
         'hide_empty'       => false,
         'orderby'          => 'name',
         'selected'         => $selected,
-        'show_option_all'  => __( 'No folder', 'members-document-library' ),
-        'show_option_none' => $keep,
-    ) );
+    ) + ( $keep
+        ? array( 'show_option_all' => $none, 'show_option_none' => $keep )
+        // WordPress leaves out "show_option_all" when there are no folders yet.
+        : array( 'show_option_none' => $none, 'option_none_value' => 0 ) ) );
 }
 
 /** Who can see a document, in words, such as "Editor, Author (from Board)". */
@@ -317,11 +314,7 @@ function members_document_library_admin_scripts(): void {
             'retry'    => __( 'Try again', 'members-document-library' ),
             'failed'   => __( 'The upload failed. Check your connection and that you are still logged in.', 'members-document-library' ),
             'serverLimit' => __( 'The web server refused the file because it is too large. Its own limit is lower than WordPress\'s.', 'members-document-library' ),
-            'tooLarge' => sprintf(
-                /* translators: %s: the largest allowed file size, such as 8 MB. */
-                __( 'The file is too large. This site accepts files up to %s.', 'members-document-library' ),
-                size_format( members_document_library_max_size() )
-            ),
+            'tooLarge' => members_document_library_too_large_text(),
         ),
     ) ) . ';', 'before' );
 }

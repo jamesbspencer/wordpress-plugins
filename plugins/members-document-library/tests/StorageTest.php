@@ -76,7 +76,7 @@ class StorageTest extends WP_UnitTestCase {
 
         $error = $this->store( $this->upload( 'new.pdf', '', UPLOAD_ERR_INI_SIZE ) );
         $this->assertWPError( $error );
-        $this->assertStringContainsString( size_format( wp_max_upload_size() ), $error->get_error_message() );
+        $this->assertStringContainsString( size_format( members_document_library_max_size(), 1 ), $error->get_error_message() );
         $this->assertWPError( $this->store( $this->upload( 'new.pdf', '' ) ) );
 
         $this->assertSame( $before, get_post_meta( $this->document_id ) );
@@ -195,5 +195,10 @@ class StorageTest extends WP_UnitTestCase {
         $this->assertNotNull( members_document_library_file_path( $this->document_id ) );
         wp_delete_post( $this->document_id, true );
         $this->assertSame( array(), $this->files() );
+    }
+
+    public function test_name_with_angle_brackets_is_accepted() {
+        $this->assertTrue( $this->store( $this->upload( 'plan <3.pdf', $this->pdf() ) ) );
+        $this->assertSame( 'plan _3.pdf', get_post_meta( $this->document_id, '_mdl_name', true ) );
     }
 }

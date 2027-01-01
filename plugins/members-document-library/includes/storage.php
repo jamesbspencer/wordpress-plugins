@@ -58,11 +58,7 @@ function members_document_library_prepare_dir() {
 function members_document_library_store_file( int $document_id, array $file ) {
     $upload_error = (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE );
     if ( in_array( $upload_error, array( UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE ), true ) ) {
-        return new WP_Error( 'members_document_library_size', sprintf(
-            /* translators: %s: the largest allowed file size, such as 8 MB. */
-            __( 'The file is too large. This site accepts files up to %s.', 'members-document-library' ),
-            size_format( wp_max_upload_size() )
-        ) );
+        return new WP_Error( 'members_document_library_size', members_document_library_too_large_text() );
     }
 
     $tmp = (string) ( $file['tmp_name'] ?? '' );
@@ -110,10 +106,30 @@ function members_document_library_store_file( int $document_id, array $file ) {
     return true;
 }
 
-/** An uploaded file's own name, without a path, HTML or line breaks. Keeps "%", unlike WordPress's function. */
+/**
+ * The largest file that fits, in bytes, or 0 for no limit. PHP has one limit for a file and one for
+ * the whole request, which must leave room for the other fields. The values are for tests.
+ */
+function members_document_library_max_size( ?string $file = null, ?string $request = null ): int {
+    // The site or its host may set a lower limit than PHP.
+    $site    = null === $file ? wp_max_upload_size() : 0;
+    $file    = wp_convert_hr_to_bytes( $file ?? ini_get( 'upload_max_filesize' ) );
+    $request = wp_convert_hr_to_bytes( $request ?? ini_get( 'post_max_size' ) );
+    $limits  = array_filter( array( $site, $file, $request > 0 ? max( 1, $request - 100 * KB_IN_BYTES ) : 0 ), static fn( $limit ) => $limit > 0 );
+    return $limits ? (int) min( $limits ) : 0;
+}
+
+function members_document_library_too_large_text(): string {
+    $limit = members_document_library_max_size();
+    return __( 'The file is too large.', 'members-document-library' )
+        /* translators: %s: the largest allowed file size, such as 8.0 MB. */
+        . ( $limit ? ' ' . sprintf( __( 'This site accepts files up to %s.', 'members-document-library' ), size_format( $limit, 1 ) ) : '' );
+}
+
+/** An uploaded file's own name, without a path, line breaks or "<" and ">". Keeps "%", unlike WordPress's function. */
 function members_document_library_clean_name( string $name ): string {
-    $name = wp_strip_all_tags( wp_check_invalid_utf8( wp_basename( $name ), true ), true );
-    return trim( preg_replace( '/[\x00-\x1f\x7f]+/', ' ', $name ) );
+    $name = preg_replace( '/[\x00-\x1f\x7f]+/', ' ', wp_check_invalid_utf8( wp_basename( $name ), true ) );
+    return trim( strtr( $name, '<>', '__' ) );
 }
 
 /** Where a document's file is, or null if it has none. */

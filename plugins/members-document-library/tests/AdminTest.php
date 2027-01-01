@@ -190,7 +190,7 @@ class AdminTest extends WP_UnitTestCase {
     public function test_title_from_file_name_has_no_html() {
         $this->log_in( 'administrator' );
         $document_id = members_document_library_create_from_upload( $this->upload( '100%ab <img src=x onerror=alert(1)>.pdf' ), 0 );
-        $this->assertSame( '100%ab', get_post( $document_id )->post_title );
+        $this->assertSame( '100%ab img src=x onerror=alert(1)', get_post( $document_id )->post_title );
     }
 
     public function test_version_matches_header() {
@@ -198,5 +198,19 @@ class AdminTest extends WP_UnitTestCase {
         $this->assertSame( get_file_data( $file, array( 'v' => 'Version' ) )['v'], MEMBERS_DOCUMENT_LIBRARY_VERSION );
         $this->assertSame( MEMBERS_DOCUMENT_LIBRARY_VERSION, ( require dirname( __DIR__ ) . '/blocks/library/editor.asset.php' )['version'] );
         $this->assertStringNotContainsString( "'1.0.0'", file_get_contents( $file ) . file_get_contents( dirname( __DIR__ ) . '/blocks/library/editor.asset.php' ) );
+    }
+
+    public function test_folder_dropdown_works_before_there_are_folders() {
+        $this->assertStringContainsString( 'No folder', get_echo( 'members_document_library_folder_dropdown', array( 0 ) ) );
+    }
+
+    public function test_largest_file() {
+        $mb = MB_IN_BYTES;
+        $this->assertSame( 2 * $mb, members_document_library_max_size( '2M', '8M' ) );
+        $this->assertSame( 8 * $mb - 100 * KB_IN_BYTES, members_document_library_max_size( '8M', '8M' ) );
+        // PHP reads 0 as no limit.
+        $this->assertSame( 8 * $mb, members_document_library_max_size( '8M', '0' ) );
+        $this->assertSame( 8 * $mb, members_document_library_max_size( '8M', '-1' ) );
+        $this->assertSame( 0, members_document_library_max_size( '0', '0' ) );
     }
 }

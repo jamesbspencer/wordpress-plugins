@@ -33,6 +33,13 @@ function members_document_library_folder_roles( int $folder_id ): array {
     return members_document_library_folder_rule( $folder_id )['roles'] ?? array();
 }
 
+/** Whether a person's roles let them see a folder itself, and not just one document in it. */
+function members_document_library_user_can_view_folder( int $user_id, int $folder_id ): bool {
+    $roles = members_document_library_folder_roles( $folder_id );
+    $user  = $user_id ? get_userdata( $user_id ) : false;
+    return ! $roles || members_document_library_sees_everything( $user_id ) || array_intersect( $roles, $user ? $user->roles : array() );
+}
+
 /** The roles chosen for a document in Members' Content Permissions box. */
 function members_document_library_own_roles( int $document_id ): array {
     return members_document_library_clean_roles( get_post_meta( $document_id, '_members_access_role', false ) );

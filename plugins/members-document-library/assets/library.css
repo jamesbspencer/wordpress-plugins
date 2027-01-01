@@ -54,6 +54,7 @@
 .mdl-folder-item > .mdl-table { width: calc(100% - 1.25em); }
 .mdl-folder-item > summary { padding: 0.35em 0; cursor: pointer; }
 .mdl-count { font-size: 0.875em; }
+.mdl-folder-description { display: block; margin-inline-start: 1.25em; font-size: 0.875em; overflow-wrap: anywhere; }
 
 .mdl-paging { display: flex; gap: 1em; align-items: center; justify-content: center; margin-top: 1em; }
 .mdl-document { margin-top: 1.5em; }

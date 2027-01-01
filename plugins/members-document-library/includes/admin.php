@@ -427,13 +427,13 @@ function members_document_library_site_health_result( string $exposure ): array 
     $results = array(
         'protected' => array(
             'good',
-            __( 'Document files cannot be opened directly', 'members-document-library' ),
+            __( 'The document folder is private', 'members-document-library' ),
             '<p>' . esc_html__( 'Every download goes through WordPress, which checks the person\'s role.', 'members-document-library' ) . '</p>',
         ),
         'exposed'   => array(
             'critical',
-            __( 'Document files can be opened without a role check', 'members-document-library' ),
-            '<p>' . esc_html__( 'Anyone who has a file\'s direct address can open it. The addresses are random and hard to guess, but the web server should block them.', 'members-document-library' ) . '</p>',
+            __( 'The web server does not block the document folder', 'members-document-library' ),
+            '<p>' . esc_html__( 'Anyone who has a file\'s direct address may be able to open it without a role check. The addresses are random and hard to guess, but the web server should block them.', 'members-document-library' ) . '</p>',
         ),
         'unknown'   => array(
             'recommended',

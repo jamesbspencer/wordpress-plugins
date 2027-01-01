@@ -1,0 +1,85 @@
+# Lints, tests and packages every plugin in the repository. New plugin folders are found
+# automatically. Pushing a tag like "my-plugin-v1.2.0" also publishes that plugin's zip
+# as a GitHub release.
+name: Plugins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['*-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check plugin headers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bin/list-plugins.sh --check
+
+  discover:
+    name: Find plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      plugins: ${{ steps.list.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tests/scripts-test.sh
+      - id: list
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          plugins="$(bin/list-plugins.sh "$TAG")"
+          printf 'plugins=%s\n' "$plugins" | tee -a "$GITHUB_OUTPUT"
+
+  plugin:
+    name: ${{ matrix.plugin.name }}
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJSON(needs.discover.outputs.plugins) }}
+    uses: ./.github/workflows/plugin.yml
+    with:
+      name: ${{ matrix.plugin.name }}
+      php: ${{ matrix.plugin.php }}
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [discover, plugin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # Only the packaged zip, never anything else the run may have uploaded.
+          name: ${{ fromJSON(needs.discover.outputs.plugins)[0].name }}
+          path: dist
+      - name: Publish the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          NAME: ${{ fromJSON(needs.discover.outputs.plugins)[0].name }}
+          VERSION: ${{ fromJSON(needs.discover.outputs.plugins)[0].version }}
+        run: |
+          flags=(--verify-tag)
+          [[ "$VERSION" != *-* ]] || flags+=(--prerelease)
+          gh release create "$TAG" "dist/$NAME-$VERSION.zip" "${flags[@]}" --title "$NAME $VERSION" \
+            --notes "Download $NAME-$VERSION.zip, then upload it in WordPress under Plugins > Add New Plugin."

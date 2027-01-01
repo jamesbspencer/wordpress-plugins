@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<ruleset name="WordPress Plugins">
+    <description>Security and PHP compatibility checks. Formatting is not checked.</description>
+
+    <arg name="extensions" value="php"/>
+    <arg value="sp"/>
+
+    <rule ref="WordPress.Security"/>
+    <rule ref="WordPress.DB.PreparedSQL"/>
+    <rule ref="WordPress.DB.PreparedSQLPlaceholders"/>
+    <rule ref="Squiz.PHP.Eval"/>
+
+    <!-- bin/lint.sh sets testVersion from each plugin's "Requires PHP" header. -->
+    <rule ref="PHPCompatibilityWP"/>
+</ruleset>
